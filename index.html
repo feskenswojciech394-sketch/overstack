@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Overstack 玩法原型</title>
+<meta name="description" content="横屏网页塔防原型：选方块、点列落下，三个同种合成一个会攻击的方块，守住左侧基地 5 波。">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f0c20">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f0c20'/%3E%3Cpath d='M16 6l10 18H6z' fill='%23ff5470'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="base"><span>基地</span><b id="hp"></b></div>
+    <div class="phase"><b id="phase"></b><span id="phase-sub"></span></div>
+    <div class="tools">
+      <button id="btn-full" type="button">全屏</button>
+      <button id="btn-sound" type="button" aria-pressed="true">声音</button>
+      <button id="btn-settings" type="button">设置</button>
+      <button id="btn-pause" type="button">暂停</button>
+    </div>
+  </header>
+
+  <aside id="skills">
+    <button id="skill-move" type="button" class="skill"><b>挪动</b><small></small></button>
+    <button id="skill-freeze" type="button" class="skill"><b>冰冻</b><small></small></button>
+    <button id="stash" type="button" class="skill" hidden><canvas width="96" height="96"></canvas><small>暂存</small></button>
+  </aside>
+
+  <main id="stage"><canvas id="game" aria-label="游戏场地"></canvas><p id="toast" role="status"></p></main>
+
+  <aside id="queue">
+    <div class="deal"><i id="deal"></i></div>
+    <div id="slots"></div>
+  </aside>
+
+  <section class="overlay" id="menu">
+    <div class="card">
+      <h1>Overstack</h1>
+      <ol>
+        <li>右侧选一块，再点场地里的一列，方块从上方落下。按住可以左右滑动瞄准，松手才落。</li>
+        <li>横或竖连上 3 个同种灰块，合成 1 个会发光攻击的方块。</li>
+        <li>45 秒后敌人从右边来，守住左边的基地，共 5 波。</li>
+      </ol>
+      <ul id="legend"></ul>
+      <div class="row"><button id="start" type="button" class="primary">开始</button><button id="menu-settings" type="button">设置</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="settings" hidden>
+    <form class="card">
+      <h2>设置</h2>
+      <label class="opt"><span><b>抽牌发放</b><small>每种各一块为一包，打乱后发</small></span><input type="checkbox" role="switch" id="set-bag"></label>
+      <label class="opt"><span><b>砸怪</b><small>方块落下时伤害落点的敌人</small></span><input type="checkbox" role="switch" id="set-smash"></label>
+      <label class="opt"><span><b>暂存格</b><small>左侧多一格，可存 1 个方块</small></span><input type="checkbox" role="switch" id="set-stash"></label>
+      <fieldset class="opt"><span><b>方块种类</b><small>10 种里多出的 6 种是占位图形</small></span>
+        <span class="seg"><label><input type="radio" name="types" value="4" id="types-4"><i>4 种</i></label><label><input type="radio" name="types" value="10" id="types-10"><i>10 种</i></label></span>
+      </fieldset>
+      <div class="row"><button type="submit" class="primary" id="settings-ok"></button><button type="button" id="settings-cancel">取消</button></div>
+    </form>
+  </section>
+
+  <section class="overlay" id="paused" hidden>
+    <div class="card small">
+      <h2>已暂停</h2>
+      <div class="row"><button id="resume" type="button" class="primary">继续</button><button id="restart" type="button">重开</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="result" hidden>
+    <div class="card">
+      <h2 id="result-title"></h2>
+      <p id="result-sub"></p>
+      <dl id="result-stats"></dl>
+      <table><thead><tr><th scope="row">波次</th></tr></thead><tbody><tr><th scope="row">场上激活数</th></tr><tr><th scope="row">累计激活数</th></tr></tbody></table>
+      <div class="row"><button id="again" type="button" class="primary">再来一局</button><button id="result-settings" type="button">改设置</button></div>
+    </div>
+  </section>
+</div>
+<script src="config.js"></script>
+<script src="src/board.js"></script>
+<script src="src/game.js"></script>
+<script src="src/render.js"></script>
+<script src="src/sound.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

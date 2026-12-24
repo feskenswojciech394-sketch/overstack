@@ -1,0 +1,9 @@
+{
+  "name": "overstack",
+  "private": true,
+  "description": "合成塔防玩法原型（无依赖、无构建）",
+  "scripts": {
+    "test": "node --test",
+    "sim": "node tools/sim.js"
+  }
+}
