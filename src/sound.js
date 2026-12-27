@@ -1,51 +1,183 @@
-/* 用振荡器合成的提示音，没有音频文件。必须在用户点击后调用 unlock()。 */
+/* 用 WebAudio 合成全部音效和环境底噪，没有音频文件。必须在用户点击后调用 unlock()。 */
 var Sound = (() => {
   let ac = null;
+  let master = null; // 所有声音都经过它，静音只改这里
+  let echo = null;   // 短回声，给大事件一点空间感
+  let noise = null;
   let muted = false;
+  const lastAt = {};
+  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, land: 0.05, heal: 0.6 };
 
-  function tone(freq, dur, { type = 'sine', vol = 0.12, to = freq, delay = 0 } = {}) {
-    if (!ac || muted) return;
+  function build() {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain();
+    master.gain.value = muted ? 0 : 1;
+    const limit = ac.createDynamicsCompressor();
+    master.connect(limit).connect(ac.destination);
+
+    noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    echo = ac.createDelay(1);
+    echo.delayTime.value = 0.19;
+    const back = ac.createGain();
+    back.gain.value = 0.38;
+    const dull = ac.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 1600;
+    echo.connect(dull).connect(back).connect(echo);
+    dull.connect(master);
+    ambient();
+  }
+
+  /** 环境底噪：两个错开一点的低音，加一层缓慢起伏的风 */
+  function ambient() {
+    const out = ac.createGain();
+    out.gain.setValueAtTime(0.0001, ac.currentTime);
+    out.gain.exponentialRampToValueAtTime(1, ac.currentTime + 4);
+    out.connect(master);
+    const drone = ac.createBiquadFilter();
+    drone.type = 'lowpass';
+    drone.frequency.value = 190;
+    const droneGain = ac.createGain();
+    droneGain.gain.value = 0.022;
+    drone.connect(droneGain).connect(out);
+    for (const f of [54.6, 55.3, 82.1]) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(drone);
+      o.start();
+    }
+    const wind = ac.createBufferSource();
+    wind.buffer = noise;
+    wind.loop = true;
+    const band = ac.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 420;
+    band.Q.value = 1.6;
+    const windGain = ac.createGain();
+    windGain.gain.value = 0.012;
+    const lfo = ac.createOscillator();
+    lfo.frequency.value = 0.07;
+    const depth = ac.createGain();
+    depth.gain.value = 210;
+    lfo.connect(depth).connect(band.frequency);
+    wind.connect(band).connect(windGain).connect(out);
+    wind.start();
+    lfo.start();
+  }
+
+  /** 起音很快、指数衰减的包络，接到输出，wet 时再送一份进回声 */
+  function envelope(t, dur, vol, attack, wet) {
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(master);
+    if (wet) g.connect(echo);
+    return g;
+  }
+
+  /** 振荡器。fm = [频率比, 深度]，调频出金属感或虫鸣感 */
+  function tone(freq, dur, { type = 'sine', vol = 0.12, to = freq, delay = 0, attack = 0.004, fm = null, wet = false } = {}) {
     const t = ac.currentTime + delay;
     const osc = ac.createOscillator();
-    const gain = ac.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
     osc.frequency.exponentialRampToValueAtTime(to, t + dur);
-    gain.gain.setValueAtTime(vol, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(ac.destination);
+    if (fm) {
+      const mod = ac.createOscillator();
+      const depth = ac.createGain();
+      mod.frequency.value = freq * fm[0];
+      depth.gain.setValueAtTime(freq * fm[1], t);
+      depth.gain.exponentialRampToValueAtTime(0.01, t + dur);
+      mod.connect(depth).connect(osc.frequency);
+      mod.start(t);
+      mod.stop(t + dur);
+    }
+    osc.connect(envelope(t, dur, vol, attack, wet));
     osc.start(t);
     osc.stop(t + dur);
   }
 
+  /** 滤波后的噪声：撞击、气流、湿响 */
+  function burst(freq, dur, { type = 'lowpass', vol = 0.12, to = freq, q = 1, delay = 0, attack = 0.003, wet = false } = {}) {
+    const t = ac.currentTime + delay;
+    const src = ac.createBufferSource();
+    src.buffer = noise;
+    const f = ac.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    src.connect(f).connect(envelope(t, dur, vol, attack, wet));
+    src.start(t, Math.random());
+    src.stop(t + dur);
+  }
+
   const play = {
-    land: () => tone(150, 0.08, { type: 'triangle', to: 80 }),
-    merge: (e) => [0, 4, 7].forEach((n, i) => tone(330 * 2 ** ((n + (e.chain - 1) * 3) / 12), 0.22, { type: 'triangle', delay: i * 0.05 })),
-    wave: () => { for (let i = 0; i < 3; i++) { tone(620, 0.26, { type: 'sawtooth', vol: 0.09, delay: i * 0.55 }); tone(440, 0.26, { type: 'sawtooth', vol: 0.09, delay: i * 0.55 + 0.27 }); } },
-    blast: () => tone(220, 0.3, { type: 'sawtooth', to: 40 }),
-    blockBreak: () => tone(300, 0.14, { type: 'square', vol: 0.05, to: 90 }),
-    foeHit: () => tone(190, 0.09, { type: 'triangle', vol: 0.045, to: 80 }),
-    baseHit: () => tone(110, 0.4, { type: 'square', vol: 0.12, to: 50 }),
-    lastStand: () => { tone(90, 0.7, { type: 'sawtooth', to: 700 }); tone(700, 0.6, { type: 'triangle', delay: 0.6, to: 900 }); },
-    freeze: () => tone(1400, 0.5, { to: 500 }),
-    won: () => [0, 4, 7, 12].forEach((n, i) => tone(392 * 2 ** (n / 12), 0.35, { type: 'triangle', delay: i * 0.13 })),
-    lost: () => [0, -3, -7].forEach((n, i) => tone(262 * 2 ** (n / 12), 0.4, { type: 'triangle', delay: i * 0.2 })),
+    place: () => burst(500, 0.16, { type: 'bandpass', to: 1500, vol: 0.05 }),
+    move: () => burst(500, 0.2, { type: 'bandpass', to: 1500, vol: 0.06 }),
+    land: () => { tone(120, 0.12, { to: 52, vol: 0.2 }); burst(1900, 0.05, { vol: 0.07 }); },
+    // 三个音依次共振，连锁和高等级会往上移
+    merge: (e) => {
+      const up = (e.chain - 1) * 3 + (e.level - 1) * 5;
+      [0, 7, 12].forEach((n, i) => tone(294 * 2 ** ((n + up) / 12), 0.5, { delay: i * 0.055, vol: 0.09, fm: [2.01, 1.1], wet: true }));
+      tone(73, 0.4, { vol: 0.16, to: 110 });
+    },
+    laser: () => tone(1500, 0.09, { type: 'sawtooth', vol: 0.014, to: 380 }),
+    pulse: () => { tone(85, 0.3, { vol: 0.13, to: 38 }); burst(260, 0.22, { vol: 0.05, to: 900 }); },
+    shoot: () => burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 }),
+    kill: () => { burst(1100, 0.13, { type: 'bandpass', vol: 0.11, to: 240, q: 5 }); tone(330, 0.14, { vol: 0.03, to: 95, fm: [0.37, 1.4] }); },
+    blast: () => { tone(130, 0.4, { vol: 0.2, to: 30 }); burst(1500, 0.38, { vol: 0.16, to: 110 }); },
+    blockBreak: () => { burst(2400, 0.2, { type: 'bandpass', vol: 0.12, to: 500, q: 1.4 }); tone(410, 0.24, { vol: 0.05, to: 130, fm: [1.41, 1.6] }); },
+    foeHit: () => burst(2600, 0.2, { type: 'bandpass', vol: 0.045, to: 3600, q: 3 }), // 酸液嘶响
+    baseHit: () => { tone(72, 0.5, { vol: 0.28, to: 34 }); tone(196, 0.5, { vol: 0.07, fm: [1.41, 2.2], wet: true }); },
+    // 潮涌：地下的低吼，加两声警报
+    wave: () => {
+      tone(58, 1.6, { type: 'sawtooth', vol: 0.09, to: 41, attack: 0.35, fm: [0.13, 0.7] });
+      burst(170, 1.7, { vol: 0.15, to: 80, attack: 0.4 });
+      for (const d of [0, 0.42]) tone(523, 0.3, { type: 'square', vol: 0.025, to: 494, delay: d, wet: true });
+    },
+    freeze: () => { burst(5200, 0.7, { type: 'highpass', vol: 0.05, to: 1800, wet: true }); [1760, 2217, 2960].forEach((f, i) => tone(f, 0.55, { vol: 0.028, delay: i * 0.04, fm: [2.76, 0.6], wet: true })); },
+    lastStand: () => { tone(48, 0.7, { type: 'sawtooth', vol: 0.12, to: 420, attack: 0.4 }); tone(110, 1.3, { vol: 0.3, to: 28, delay: 0.62 }); burst(3200, 1.2, { vol: 0.2, to: 90, delay: 0.62, wet: true }); },
+    won: () => [0, 7, 12, 16, 19].forEach((n, i) => tone(196 * 2 ** (n / 12), 1.5, { vol: 0.07, delay: i * 0.17, attack: 0.03, fm: [2.005, 0.5], wet: true })),
+    lost: () => { tone(110, 2, { type: 'sawtooth', vol: 0.09, to: 29, attack: 0.02 }); burst(900, 1.6, { vol: 0.1, to: 60, wet: true }); },
+    // 界面
+    click: () => tone(980, 0.05, { type: 'triangle', vol: 0.045, to: 700 }),
+    comms: () => [880, 1175].forEach((f, i) => tone(f, 0.09, { vol: 0.03, delay: i * 0.07, fm: [3, 0.4], wet: true })),
   };
+
+  function fire(name, e) {
+    if (!ac || muted || !play[name]) return;
+    if (ac.currentTime - (lastAt[name] ?? -9) < (MIN_GAP[name] || 0)) return;
+    lastAt[name] = ac.currentTime;
+    play[name](e);
+  }
+
+  // 切到后台时底噪也要停
+  document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
 
   return {
     unlock() {
       try {
-        ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+        if (!ac) build();
         ac.resume();
-      } catch { /* 没有声音也能玩 */ }
+      } catch { ac = null; /* 没有声音也能玩 */ }
     },
-    setMuted(v) { muted = v; },
+    setMuted(v) {
+      muted = v;
+      if (ac) master.gain.setTargetAtTime(v ? 0 : 1, ac.currentTime, 0.02);
+    },
+    ui: fire,
     consume(events) {
       const seen = new Set(); // 同一帧同一种声音只响一次
       for (const e of events) {
-        if (!play[e.type] || seen.has(e.type)) continue;
+        if (seen.has(e.type)) continue;
         seen.add(e.type);
-        play[e.type](e);
+        fire(e.type, e);
       }
     },
   };

@@ -1,4 +1,4 @@
-/* 把逻辑、画面和操作接起来。 */
+/* 把逻辑、画面、剧情和操作接起来。 */
 (() => {
   const $ = (id) => document.getElementById(id);
   const app = $('app');
@@ -7,10 +7,24 @@
   const typeById = Object.fromEntries(CONFIG.blocks.map((t) => [t.id, t]));
   const STEP = 1 / 60;
 
+  const LOW_HP = 0.35; // 基地血量低于这个比例时报警
+
+  const el = (tag, props, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids);
+    return node;
+  };
+  const picture = (size, draw) => {
+    const c = el('canvas', { width: size, height: size });
+    draw(c);
+    return c;
+  };
+  const tint = (node, color) => { node.style.setProperty('--c', color); return node; };
+
   let settings = loadSettings();
   let game = new Game(CONFIG, settings);
-  let running = false; // 主菜单、暂停、设置、结算时为 false
-  let started = false;
+  let running = false; // 主菜单、剧情、暂停、设置、结算时为 false
+  let started = false; // false 时在主界面一侧，画布画标题背景
 
   // 操作状态
   let selected = null;               // 队列方块 id 或 'stash'
@@ -27,6 +41,9 @@
       return { bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, typeCount: s.typeCount === 10 ? 10 : 4 };
     } catch { return { ...CONFIG.defaults }; }
   }
+  // 看过的内容只自动出现一次
+  const seen = (key) => { try { return !!localStorage.getItem(`overstack.${key}`); } catch { return false; } };
+  const markSeen = (key) => { try { localStorage.setItem(`overstack.${key}`, '1'); } catch { /* 下次再放一遍 */ } };
   function describe(s) {
     const on = [s.bag && '抽牌发放', s.smash && '砸怪', s.stash && '暂存格'].filter(Boolean);
     return `${s.typeCount} 种方块 · 救场${s.rescue ? '开' : '关'}${on.map((x) => ` · ${x}`).join('')}`;
@@ -64,13 +81,12 @@
   });
   $('settings-cancel').onclick = closeSettings;
   $('btn-settings').onclick = () => {
-    if (!$('settings').hidden || !$('codex').hidden) return;
-    openSettings([$('menu'), $('paused'), $('result')].find((o) => !o.hidden) || null);
+    if (running) { releasePointer(); openSettings(null); }
   };
   $('menu-settings').onclick = () => openSettings($('menu'));
   $('result-settings').onclick = () => openSettings($('result'));
 
-  // ---------- 图鉴 ----------
+  // ---------- 档案 ----------
 
   let codexBack = null; // 从哪个界面进来的，关闭时回去
   function openCodex(from) {
@@ -87,6 +103,116 @@
   $('paused-codex').onclick = () => openCodex($('paused'));
   $('codex-close').onclick = closeCodex;
 
+  // ---------- 开场剧情和操作要领 ----------
+
+  let act = 0;
+  let storyDone = null;
+  function playStory(done) {
+    storyDone = done;
+    $('menu').hidden = true;
+    $('story').hidden = false;
+    showAct(0);
+    $('story-next').focus({ preventScroll: true });
+  }
+  function showAct(i) {
+    act = i;
+    const { id, tag, lines } = STORY.acts[i];
+    document.querySelectorAll('.art').forEach((a) => a.classList.toggle('on', a.dataset.act === id));
+    const head = el('small', {}, tag);
+    if (id === 'link') head.prepend(document.querySelector('.xian').cloneNode(true));
+    const box = $('story-text');
+    box.replaceChildren(head, ...lines.map((t) => el('p', { textContent: t })));
+    box.classList.toggle('talk', id === 'link');
+    box.classList.remove('in');
+    void box.offsetWidth; // 重新触发入场动画
+    box.classList.add('in');
+    $('story-dots').replaceChildren(...STORY.acts.map((_, n) => el('i', { className: n <= i ? 'on' : '' })));
+    $('story-next').textContent = i === STORY.acts.length - 1 ? '完成' : '继续';
+  }
+  function endStory() {
+    if ($('story').hidden) return;
+    markSeen('story');
+    $('story').hidden = true;
+    storyDone();
+  }
+  $('story').onclick = (e) => { // 点哪里都能推进
+    if (e.target.closest('#story-skip') || act === STORY.acts.length - 1) endStory();
+    else showAct(act + 1);
+  };
+
+  let briefDone = null;
+  function openBrief(from, label, done) {
+    from.hidden = true;
+    briefDone = done || (() => { from.hidden = false; });
+    $('brief-go').textContent = label;
+    $('brief').hidden = false;
+  }
+  $('brief-go').onclick = () => {
+    markSeen('brief');
+    $('brief').hidden = true;
+    briefDone();
+  };
+  $('menu-brief').onclick = () => openBrief($('menu'), '返回');
+  $('paused-brief').onclick = () => openBrief($('paused'), '返回');
+  $('menu-story').onclick = () => playStory(() => { $('menu').hidden = false; });
+
+  /** 第一次：剧情 → 操作要领 → 战斗；之后直接开打 */
+  function launch() {
+    const brief = () => (seen('brief') ? newGame() : openBrief($('menu'), '进入战场', newGame));
+    if (seen('story')) brief();
+    else playStory(brief);
+  }
+
+  // ---------- 弦的通讯 ----------
+
+  const comms = { list: [], left: 0, told: null, phase: '' };
+  function resetComms() {
+    Object.assign(comms, { list: [], left: 0, told: new Set(), phase: 'prep' });
+    $('comms').classList.remove('show', 'talk');
+    say(STORY.comms.prep);
+  }
+  /** urgent 会打断正在说的话。只是一条浮条，不暂停也不挡操作 */
+  function say(line, urgent = false) {
+    if (urgent) { comms.list.length = 0; comms.left = 0; }
+    comms.list.push({ line, at: game.time });
+  }
+  /** 每局只说一次 */
+  function sayOnce(key, urgent) {
+    if (comms.told.has(key)) return;
+    comms.told.add(key);
+    say(STORY.comms[key], urgent);
+  }
+  function listen(events) {
+    for (const e of events) {
+      if (e.type === 'merge') sayOnce(e.level === 1 ? 'merge' : 'upgrade');
+      else if (e.type === 'lastStand') sayOnce('lastStand', true);
+      else if (e.type === 'wave') {
+        // 第一种新敌人和开场白合成一句，其余的排队
+        const intros = e.fresh.map((k) => STORY.foes[k].intro);
+        say((STORY.comms.waveStart[e.wave] || '') + (intros.shift() || ''), true);
+        intros.forEach((t) => say(t));
+      }
+    }
+    if (game.phase === 'gap' && comms.phase !== 'gap') say(STORY.comms.waveEnd[game.wave] || '', true);
+    comms.phase = game.phase;
+    if (game.phase === 'prep' && game.countdown() <= 10) sayOnce('soon');
+    if (game.baseHp > 0 && game.baseHp <= CONFIG.base.hp * LOW_HP) sayOnce('low', true);
+  }
+  function tickComms(dt) {
+    if (comms.left > 0) {
+      comms.left -= dt;
+      if (comms.left <= 0.3) $('comms').classList.remove('show', 'talk'); // 留 0.3 秒淡出
+      return;
+    }
+    while (comms.list.length && game.time - comms.list[0].at > 14) comms.list.shift(); // 过时的不说了
+    const next = comms.list.shift();
+    if (!next || !next.line) return;
+    $('comms-text').textContent = next.line;
+    $('comms').classList.add('show', 'talk');
+    comms.left = Math.min(5, Math.max(3, 1.4 + next.line.length * 0.13)) + 0.3;
+    Sound.ui('comms');
+  }
+
   // ---------- 流程 ----------
 
   function newGame() {
@@ -98,8 +224,17 @@
     slots.fill(null);
     started = true;
     running = true;
+    app.classList.remove('title');
     for (const id of ['menu', 'paused', 'result']) $(id).hidden = true;
+    resetComms();
     layout();
+  }
+  function goTitle() {
+    started = false;
+    running = false;
+    app.classList.add('title');
+    for (const id of ['paused', 'result']) $(id).hidden = true;
+    $('menu').hidden = false;
   }
   function pause() {
     if (!running) return;
@@ -107,10 +242,17 @@
     releasePointer();
     $('paused').hidden = false;
   }
-  $('start').onclick = () => { Sound.unlock(); newGame(); };
-  $('again').onclick = () => { Sound.unlock(); newGame(); };
+  // 浏览器要求在点击里启动声音
+  document.addEventListener('click', (e) => {
+    Sound.unlock();
+    if (e.target.closest('button, #story, input')) Sound.ui('click');
+  }, true);
+  $('start').onclick = launch;
+  $('again').onclick = newGame;
   $('restart').onclick = newGame;
-  $('resume').onclick = () => { Sound.unlock(); $('paused').hidden = true; running = true; };
+  $('quit').onclick = goTitle;
+  $('result-menu').onclick = goTitle;
+  $('resume').onclick = () => { $('paused').hidden = true; running = true; };
   $('btn-pause').onclick = pause;
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
@@ -136,26 +278,24 @@
     const s = game.stats;
     const won = game.phase === 'won';
     $('result').classList.toggle('won', won);
-    $('result-title').textContent = won ? '守住了' : `第 ${game.wave + 1} 波失守`;
-    $('result-sub').textContent = `用时 ${clock(game.time)} · 基地剩余 ${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}`;
-    const drought = s.drought.count ? `${s.drought.count} 块（${typeById[s.drought.type].name}）` : '没等过';
+    const ending = STORY.endings[won ? 'won' : 'lost'];
+    $('result-title').textContent = ending.title;
+    $('result-story').replaceChildren(...ending.lines.map((t) => el('p', { textContent: t.replace('{wave}', game.wave + 1) })));
+    $('result-sub').textContent = `${won ? '守住全部波次' : `第 ${game.wave + 1} 波失守`} · 用时 ${clock(game.time)} · 基地剩余 ${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}`;
+    const drought = s.drought.count ? `${typeById[s.drought.type].name} ${s.drought.count} 块` : '没等过';
     const rows = [
       ['放置数', s.placed], ['激活数', s.activated],
       ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
       ['最久没等到', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
     ];
-    $('result-stats').replaceChildren(...rows.map(([k, v]) => {
-      const div = document.createElement('div');
-      div.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v }));
-      return div;
-    }));
+    $('result-stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
     const [head, field, total] = document.querySelectorAll('#result tr');
     for (const tr of [head, field, total]) while (tr.children.length > 1) tr.lastChild.remove();
     CONFIG.waves.forEach((_, i) => {
       const w = s.waves[i];
-      head.append(Object.assign(document.createElement('th'), { textContent: i + 1, scope: 'col' }));
-      field.append(Object.assign(document.createElement('td'), { textContent: w ? w.onField : '–' }));
-      total.append(Object.assign(document.createElement('td'), { textContent: w ? w.total : '–' }));
+      head.append(el('th', { textContent: i + 1, scope: 'col' }));
+      field.append(el('td', { textContent: w ? w.onField : '–' }));
+      total.append(el('td', { textContent: w ? w.total : '–' }));
     });
     $('result').hidden = false;
   }
@@ -173,11 +313,18 @@
     app.style.width = `${w}px`;
     app.style.height = `${h}px`;
     app.style.setProperty('--vw', `${vw}px`);
-    app.style.setProperty('--left', `${Math.round(Math.min(104, Math.max(58, w * 0.09)))}px`);
-    app.style.setProperty('--right', `${Math.round(Math.min(104, Math.max(58, w * 0.09)))}px`);
+    app.style.setProperty('--side', `${Math.round(Math.min(108, Math.max(56, w * 0.083)))}px`);
+    app.style.setProperty('--head', `${h > 500 ? 48 : 40}px`);
+    app.classList.toggle('tight', w < 640);
     $('stash').hidden = !game.settings.stash;
-    const stage = $('stage');
-    renderer.resize(stage.clientWidth, stage.clientHeight, Math.min(2, window.devicePixelRatio || 1));
+    // 画布铺满，告诉渲染器四边各被面板占了多少
+    const skills = $('skills');
+    renderer.resize(w, h, Math.min(2, window.devicePixelRatio || 1), {
+      left: skills.offsetLeft + skills.offsetWidth,
+      right: w - $('queue').offsetLeft,
+      top: document.querySelector('header').offsetHeight,
+      bottom: parseFloat(getComputedStyle($('hud')).paddingBottom),
+    });
   }
   window.addEventListener('resize', layout);
   document.addEventListener('fullscreenchange', layout);
@@ -286,7 +433,7 @@
   const slotButtons = slots.map((_, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.append(Object.assign(document.createElement('canvas'), { width: 128, height: 128 }));
+    btn.append(el('canvas', { width: 192, height: 192 }), el('b', {}), el('em', { textContent: '可合成' })); // 首个子元素必须是画布
     const pick = () => {
       if (!running || slots[i] === null) return false;
       move = null;
@@ -304,6 +451,7 @@
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('story').hidden) { endStory(); return; }
     if (!$('codex').hidden) { closeCodex(); return; }
     if (!running) return;
     if (move) move = null;
@@ -322,44 +470,56 @@
   }
   const text = (node, v) => set(node, v, () => { node.textContent = v; });
 
-  // 按攻击方式说明作用：[图例短句, 图鉴一句话]
-  const ROLES = {
-    laser: ['打最近的', '瞬间命中最近的敌人，空中地面都打'],
-    pulse: ['打一圈', '伤害身边一圈的所有敌人'],
-    missile: ['只打空中', '追踪飞行敌人，打不到地面'],
-    heal: ['当墙、修复', '血厚，适合当墙；激活后修复周围的方块'],
-  };
-  const el = (tag, props, ...kids) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...kids);
-    return node;
-  };
-  const icon = (draw) => {
-    const c = el('canvas', { width: 128, height: 128 });
-    draw(c);
-    return c;
-  };
-
-  /** 菜单和图鉴的内容都来自 CONFIG，只需生成一次 */
+  /** 档案、操作要领和剧情里的图，内容来自 CONFIG 和 STORY，只需生成一次 */
   function drawGuides() {
+    const tile = (type, level, size = 160) => picture(size, (c) => Tiles.icon(c, type, level));
     const basic = CONFIG.blocks.slice(0, 4);
-    $('rule-merge').textContent = `同种灰块上下左右连上 ${CONFIG.fall.mergeCount} 个就合成并激活；同级的还能再合成，最高 ${CONFIG.fall.maxLevel} 级。`;
-    $('rule-goal').textContent = `${CONFIG.timing.prep} 秒后敌人从右边来，守住左边的基地，共 ${CONFIG.waves.length} 波。`;
-    $('legend').replaceChildren(...basic.map((t) => el('li', {},
-      icon((c) => Renderer.drawTile(c, t, 1)),
-      el('span', {}, el('b', { textContent: t.name }), el('small', { textContent: ROLES[t.attack][0] })))));
-    $('codex-blocks').replaceChildren(...basic.map((t) => el('li', {},
-      icon((c) => Renderer.drawTile(c, t, 1)),
-      el('div', {}, el('b', { textContent: t.name }), el('p', { textContent: ROLES[t.attack][1] })))));
     $('codex-foes').replaceChildren(...Object.entries(CONFIG.enemies).map(([kind, c]) => {
       const first = CONFIG.waves.findIndex((w) => w.enemies[kind]);
-      const tags = [el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' })];
-      if (first >= 0) tags.push(el('i', { textContent: `第 ${first + 1} 波` }));
-      return el('li', {},
-        icon((cv) => Renderer.drawFoeIcon(cv, kind, c)),
-        el('div', {}, el('b', { textContent: c.name }), ...tags, el('p', { textContent: c.desc })));
+      const { lore, tip } = STORY.foes[kind];
+      return tint(el('li', {},
+        picture(256, (cv) => Foes.icon(cv, kind)),
+        el('div', {},
+          el('b', { textContent: c.name }), el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' }), el('i', { textContent: `第 ${first + 1} 波出现` }),
+          el('p', { textContent: `${c.desc}。${lore}` }), el('p', { textContent: `应对：${tip}`, className: 'tip' }))), c.color);
     }));
+    $('codex-blocks').replaceChildren(...basic.map((t) => tint(el('li', {},
+      tile(t.id, 1),
+      el('div', {}, el('b', { textContent: t.name }), el('p', { textContent: `${STORY.tiles[t.attack].role}。${STORY.tiles[t.attack].lore}` }))), t.color)));
     $('waves').replaceChildren(...CONFIG.waves.map(() => el('span', {}, el('i', {}))));
+
+    const arrow = (d) => {
+      const box = el('span', {});
+      box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+      return box.firstChild;
+    };
+    const [a, b, c, d] = basic.map((t) => t.id);
+    const { mergeCount } = CONFIG.fall;
+    const pics = [
+      [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(d, 0))],
+      [...Array.from({ length: mergeCount }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
+      [tile(d, 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
+    ];
+    const fill = { merge: mergeCount, level: CONFIG.fall.maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };
+    const text = (t) => t.replace(/\{(\w+)\}/g, (_, k) => fill[k]);
+    $('brief-list').replaceChildren(...STORY.brief.map((r, i) => el('li', {},
+      el('div', { className: 'pic' }, ...pics[i]), el('b', { textContent: text(r.title) }), el('p', { textContent: text(r.text) }))));
+
+    document.querySelectorAll('[data-foe]').forEach((c) => Foes.icon(c, c.dataset.foe));
+    document.querySelectorAll('.trio canvas').forEach((c) => Tiles.icon(c, a, 0));
+    Tiles.icon(document.querySelector('.fused'), a, 2);
+  }
+
+  /** 现在放下就能合成的种类。遍历所有列，不必每帧算 */
+  let fits = new Set();
+  let fitTimer = 0;
+  function syncFits(dt) {
+    fitTimer -= dt;
+    if (fitTimer > 0) return;
+    fitTimer = 0.15;
+    const cols = Array.from({ length: game.board.cols }, (_, c) => c);
+    const inHand = new Set(game.queue.map((q) => q.type));
+    fits = new Set([...inHand].filter((type) => cols.some((c) => game.board.preview(c, type)?.merge)));
   }
 
   function syncPanels() {
@@ -372,8 +532,11 @@
       set(`slot${i}`, item ? item.type : '', (type) => {
         btn.classList.toggle('empty', !type);
         btn.setAttribute('aria-label', type ? typeById[type].name : '空位');
-        Renderer.drawTile(btn.firstChild, typeById[type]);
+        Tiles.icon(btn.firstChild, type, 0);
+        btn.children[1].replaceChildren(...[...(type ? typeById[type].name.replace('占位·', '') : '')].map((ch) => el('span', { textContent: ch }))); // 竖排
+        if (type) tint(btn, typeById[type].color);
       });
+      set(`fit${i}`, !!item && fits.has(item.type), (on) => btn.classList.toggle('fit', on));
       set(`on${i}`, !!item && src === item.id && !move, (on) => btn.classList.toggle('on', on));
     });
     const full = game.queueFull;
@@ -382,7 +545,8 @@
     else $('deal').style.transform = '';
 
     set('stash', game.stashed ? game.stashed.type : '', (type) => {
-      Renderer.drawTile($('stash').querySelector('canvas'), typeById[type]);
+      Tiles.icon($('stash').querySelector('canvas'), type, 0);
+      if (type) tint($('stash'), typeById[type].color);
       $('stash').classList.toggle('none', !type);
       $('stash').lastChild.textContent = type ? '取出' : '空';
     });
@@ -403,7 +567,7 @@
 
     text($('hp'), `${game.baseHp}/${CONFIG.base.hp}`);
     set('hpFill', game.baseHp / CONFIG.base.hp, (v) => { $('hp-fill').style.transform = `scaleX(${v})`; });
-    set('low', game.baseHp <= CONFIG.base.hp * 0.35, (low) => $('hp').closest('.base').classList.toggle('low', low));
+    set('low', game.baseHp <= CONFIG.base.hp * LOW_HP, (low) => $('hp').closest('.base').classList.toggle('low', low));
     const total = CONFIG.waves.length;
     const left = game.countdown();
     if (game.phase === 'prep') { text($('phase'), `准备 ${Math.ceil(left)} 秒`); text($('phase-sub'), '先铺方块'); }
@@ -440,10 +604,24 @@
       while (acc >= STEP) { game.update(STEP); acc -= STEP; }
       renderer.consume(game.events);
       Sound.consume(game.events);
+      listen(game.events);
+      tickComms(dt);
       game.events.length = 0;
       if (move && move.blockId && !game.board.find(move.blockId)) move.blockId = null; // 选中的方块没了
-      if (game.over) { running = false; releasePointer(); move = null; setTimeout(showResult, 700); }
+      if (game.over) { running = false; releasePointer(); move = null; endGame(); }
     }
+    if (!started) renderer.drawTitle(dt);
+    else drawBattle(dt);
+    requestAnimationFrame(frame);
+  }
+
+  function endGame() {
+    const ended = game;
+    $('comms').classList.remove('show', 'talk');
+    setTimeout(() => { if (started && game === ended) showResult(); }, 900); // 期间可能已经重开
+  }
+
+  function drawBattle(dt) {
     const picked = move && move.blockId ? game.board.find(move.blockId) : null;
     const view = {
       aim: aimCol === null || (move && (!picked || picked.col === aimCol)) ? null : { col: aimCol },
@@ -453,13 +631,13 @@
       moving: !!move,
     };
     renderer.draw(game, view, running || game.over ? dt : 0);
+    syncFits(dt);
     syncPanels();
-    requestAnimationFrame(frame);
   }
 
   drawGuides();
   layout();
   requestAnimationFrame((t) => { last = t; frame(t); });
 
-  window.__overstack = { get game() { return game; } }; // 调试用：控制台里可以看当前局面
+  window.__overstack = { get game() { return game; }, renderer }; // 调试用：控制台里可以看当前局面
 })();

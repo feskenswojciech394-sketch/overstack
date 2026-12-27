@@ -2,56 +2,135 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Overstack 玩法原型</title>
-<meta name="description" content="横屏网页塔防原型：选方块、点列落下，三个同种相连就合成升级，守住左侧基地 5 波。">
+<title>Overstack · 七号锚地</title>
+<meta name="description" content="异星裂谷里的合成塔防：选方块、点列落下，三块同型相连就激活升级，守住反应堆五次潮涌。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0a1a">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f0c20'/%3E%3Cpath d='M16 6l10 18H6z' fill='%23ff5470'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#04090b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M7 0h25v25l-7 7H0V7z' fill='%23081216'/%3E%3Cpath d='M7 21v-7M12 24V9M16 27V5M20 24V9M25 21v-7' stroke='%235fe3e0' stroke-width='2.4'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-  <header>
-    <div class="base"><span>基地</span><div class="hpbar"><i id="hp-fill"></i><b id="hp"></b></div></div>
-    <div class="phase"><div><b id="phase"></b><span id="phase-sub"></span></div><div id="waves" aria-hidden="true"></div></div>
-    <div class="tools">
-      <button id="btn-full" type="button" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
-      <button id="btn-sound" type="button" aria-label="声音" title="声音：开" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
-      <button id="btn-settings" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></button>
-      <button id="btn-pause" type="button" aria-label="暂停" title="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4"/></svg></button>
+<div id="app" class="title">
+  <canvas id="game" aria-label="游戏场地"></canvas>
+
+  <div id="hud">
+    <header>
+      <div class="base"><span>基地</span><div class="hpbar"><i id="hp-fill"></i><b id="hp"></b></div></div>
+      <div class="phase"><div><b id="phase"></b><span id="phase-sub"></span></div><div id="waves" aria-hidden="true"></div></div>
+      <div class="tools">
+        <button id="btn-full" type="button" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+        <button id="btn-sound" type="button" aria-label="声音" title="声音：开" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path class="on" d="M15.5 9.5v5M19 6.5v11"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
+        <button id="btn-settings" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M18 7h2M4 17h2M13 17h7M12.5 4.500h4v5h-4zM7.5 14.500h4v5h-4z"/></svg></button>
+        <button id="btn-pause" type="button" aria-label="暂停" title="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" stroke="none" d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button>
+      </div>
+    </header>
+
+    <aside id="skills">
+      <button id="skill-move" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.500h7v7h-7zM7 10V4h10v13M13 13.500l4 4 4-4"/></svg><em></em></span><b>挪动</b><small></small></button>
+      <button id="skill-freeze" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.500l15.6 9M19.8 7.500l-15.6 9M9.5 4.500L12 7l2.5-2.500M9.5 19.500L12 17l2.5 2.5"/></svg><em></em></span><b>冰冻</b><small></small></button>
+      <button id="stash" type="button" class="skill none" hidden><span class="ico"><canvas width="128" height="128"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v7h16v-7M12 4v10M8 10.500l4 4 4-4"/></svg></span><b>暂存</b><small></small></button>
+    </aside>
+
+    <aside id="queue">
+      <div class="deal"><i id="deal"></i></div>
+      <div id="slots"></div>
+    </aside>
+
+    <div id="stage">
+      <div id="comms" role="status"><span class="xian" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><p><b>弦</b><span id="comms-text"></span></p></div>
+      <p id="toast" role="status"></p>
     </div>
-  </header>
-
-  <aside id="skills">
-    <button id="skill-move" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="13" width="7" height="7" rx="1.6"/><path d="M6.5 9.5V8a4 4 0 0 1 4-4h2.5a4 4 0 0 1 4 4v9M13.5 14l3.5 3.5 3.5-3.5"/></svg><em></em></span><b>挪动</b><small></small></button>
-    <button id="skill-freeze" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/></svg><em></em></span><b>冰冻</b><small></small></button>
-    <button id="stash" type="button" class="skill none" hidden><span class="ico"><canvas width="128" height="128"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M12 4v10M8 10.5l4 4 4-4"/></svg></span><b>暂存</b><small></small></button>
-  </aside>
-
-  <main id="stage"><canvas id="game" aria-label="游戏场地"></canvas><p id="toast" role="status"></p></main>
-
-  <aside id="queue">
-    <div class="deal"><i id="deal"></i></div>
-    <div id="slots"></div>
-  </aside>
+  </div>
 
   <section class="overlay" id="menu">
+    <h1 aria-label="Overstack"><svg viewBox="0 0 504 76" aria-hidden="true">
+      <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="76"><stop offset="0" stop-color="#fff"/><stop offset=".52" stop-color="#d3e6e6"/><stop offset=".54" stop-color="#7fc9c9"/><stop offset="1" stop-color="#2f8387"/></linearGradient>
+      <mask id="slit" maskUnits="userSpaceOnUse" x="-4" y="0" width="512" height="76"><path fill="#fff" d="M-4 0H512V76H-4z"/><path stroke="#000" stroke-width="2.2" d="M-4 25.500H512M-4 51.500H512"/></mask></defs>
+      <g mask="url(#slit)" fill="none" stroke="url(#ink)" stroke-width="12" stroke-miterlimit="4"><path transform="translate(8 8)" d="M10 0H30L40 10V50L30 60H10L0 50V10Z"/><path transform="translate(64 8)" d="M0 0V28L20 60L40 28V0"/><path transform="translate(120 8)" d="M40 0H0V60H40M0 30H31"/><path transform="translate(176 8)" d="M0 60V0H30L40 10V25L32 34H0M22 34L40 60"/><path transform="translate(232 8)" d="M40 0H10L0 10V22L8 30H32L40 38V50L30 60H0"/><path transform="translate(288 8)" d="M-2 0H42M20 0V60"/><path transform="translate(344 8)" d="M0 60V18L18 0H22L40 18V60M0 40H40"/><path transform="translate(400 8)" d="M40 0H10L0 10V50L10 60H40"/><path transform="translate(456 8)" d="M0 0V60M40 0L12 30H0M12 30L40 60"/></g></svg></h1>
+    <p class="sub">七号锚地 · 撑过五次潮涌</p>
+    <nav>
+      <button id="start" type="button" class="primary">开始行动</button>
+      <button id="menu-story" type="button">行动简报</button>
+      <button id="menu-codex" type="button">异种档案</button>
+      <button id="menu-settings" type="button">设置</button>
+    </nav>
+    <button id="menu-brief" type="button" class="link">操作要领</button>
+  </section>
+
+  <section class="overlay" id="story" hidden>
+    <svg class="art" data-act="orbit" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<linearGradient id="hull" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#e4eeee"/><stop offset=".3" stop-color="#7d9095"/><stop offset=".62" stop-color="#2b3a40"/><stop offset="1" stop-color="#0e171b"/></linearGradient>
+<linearGradient id="sail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bfe9e6" stop-opacity=".85"/><stop offset=".45" stop-color="#3d6a70" stop-opacity=".8"/><stop offset="1" stop-color="#0d1c22" stop-opacity=".85"/></linearGradient>
+<linearGradient id="trail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a3d" stop-opacity="0"/><stop offset="1" stop-color="#ffc98a" stop-opacity=".85"/></linearGradient>
+<linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb566" stop-opacity=".42"/><stop offset="1" stop-color="#ffb566" stop-opacity="0"/></linearGradient>
+<radialGradient id="burn"><stop offset="0" stop-color="#eaffff"/><stop offset=".25" stop-color="#6ff0ea" stop-opacity=".8"/><stop offset="1" stop-color="#6ff0ea" stop-opacity="0"/></radialGradient>
+<linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02070a" stop-opacity=".9"/><stop offset=".6" stop-color="#02070a" stop-opacity=".25"/><stop offset="1" stop-color="#02070a" stop-opacity=".1"/></linearGradient>
+</defs>
+<rect width="1600" height="800" fill="url(#sky1)"/>
+<g transform="translate(215 0) scale(.8)"><g class="hover">
+<path d="M900 330L700 800H1400L1230 330Z" fill="url(#beam)"/>
+<path d="M905 175L760 -20L1010 -20L1085 165Z" fill="url(#sail)"/><g stroke="#0a1418" stroke-opacity=".55" stroke-width="2"><path d="M876 136L1070 128"/><path d="M847 97L1055 91"/><path d="M818 58L1040 54"/><path d="M789 19L1025 17"/><path d="M950 172L822 -20"/><path d="M995 170L885 -20"/><path d="M1040 168L948 -20"/></g><path d="M905 175L760 -20" stroke="#dffaf8" stroke-width="3"/>
+<path d="M1125 165L1090 -20L1330 -20L1300 178Z" fill="url(#sail)"/><g stroke="#0a1418" stroke-opacity=".55" stroke-width="2"><path d="M1118 128L1306 138"/><path d="M1111 91L1312 99"/><path d="M1104 54L1318 59"/><path d="M1097 17L1324 20"/><path d="M1169 168L1150 -20"/><path d="M1212 172L1210 -20"/><path d="M1256 175L1270 -20"/></g><path d="M1125 165L1090 -20" stroke="#dffaf8" stroke-width="3"/>
+<ellipse cx="1500" cy="236" rx="170" ry="46" fill="url(#burn)"/>
+<path d="M620 246L700 206L860 190L900 164H1310L1350 190L1470 200L1492 222V252L1460 272L1330 284L1290 316H890L850 292L700 272Z" fill="url(#hull)"/>
+<path d="M620 246L700 206L860 190L900 164H1310L1350 190L1470 200" fill="none" stroke="#f3ffff" stroke-opacity=".8" stroke-width="2.5"/>
+<g fill="none" stroke="#071014" stroke-opacity=".6" stroke-width="2.5"><path d="M860 190L872 292M1350 190L1330 284M960 164V316M1100 164V316M1230 164V316M700 206L712 272M872 236H1340M1420 196V276"/></g>
+<path d="M905 300H1280L1262 322H925Z" fill="#ffb566"/><path d="M905 300H1280" stroke="#fff0d8" stroke-width="3"/>
+<path d="M968 170h120l-8 26h-104z" fill="#d6e2e2" fill-opacity=".5"/><path d="M1240 206h60v22h-60z" fill="#ff8a2a"/>
+<g fill="#aef6f2"><rect x="756" y="236" width="7" height="4"/><rect x="795" y="236" width="7" height="4"/><rect x="808" y="236" width="7" height="4"/><rect x="821" y="236" width="7" height="4"/><rect x="834" y="236" width="7" height="4"/><rect x="880" y="214" width="7" height="4"/><rect x="893" y="214" width="7" height="4"/><rect x="945" y="214" width="7" height="4"/><rect x="980" y="250" width="7" height="4"/><rect x="993" y="250" width="7" height="4"/><rect x="1006" y="250" width="7" height="4"/><rect x="1032" y="250" width="7" height="4"/><rect x="1045" y="250" width="7" height="4"/><rect x="1058" y="250" width="7" height="4"/><rect x="1071" y="250" width="7" height="4"/><rect x="1110" y="250" width="7" height="4"/><rect x="1136" y="250" width="7" height="4"/><rect x="1149" y="250" width="7" height="4"/><rect x="1162" y="250" width="7" height="4"/><rect x="1188" y="250" width="7" height="4"/><rect x="1112" y="214" width="7" height="4"/><rect x="1125" y="214" width="7" height="4"/><rect x="1138" y="214" width="7" height="4"/><rect x="1151" y="214" width="7" height="4"/><rect x="1164" y="214" width="7" height="4"/><rect x="1177" y="214" width="7" height="4"/><rect x="1190" y="214" width="7" height="4"/></g>
+<circle class="lamp" cx="640" cy="240" r="6" fill="#ff5a4a"/>
+</g><g transform="translate(955 330)"><g class="pod" style="animation-delay:0s"><path d="M-3 -150L3 -150L9 0H-9Z" fill="url(#trail)"/><path d="M-11 0L-7 -14H7L11 0V20L6 28H-6L-11 20Z" fill="url(#hull)"/><path d="M-11 4H11" stroke="#ff9a3d" stroke-width="3"/><path d="M-6 28H6L3 38H-3Z" fill="#ffd9a0"/></g></g><g transform="translate(1062 330)"><g class="pod" style="animation-delay:-1.3s"><path d="M-3 -150L3 -150L9 0H-9Z" fill="url(#trail)"/><path d="M-11 0L-7 -14H7L11 0V20L6 28H-6L-11 20Z" fill="url(#hull)"/><path d="M-11 4H11" stroke="#ff9a3d" stroke-width="3"/><path d="M-6 28H6L3 38H-3Z" fill="#ffd9a0"/></g></g><g transform="translate(1168 330)"><g class="pod" style="animation-delay:-2.4s"><path d="M-3 -150L3 -150L9 0H-9Z" fill="url(#trail)"/><path d="M-11 0L-7 -14H7L11 0V20L6 28H-6L-11 20Z" fill="url(#hull)"/><path d="M-11 4H11" stroke="#ff9a3d" stroke-width="3"/><path d="M-6 28H6L3 38H-3Z" fill="#ffd9a0"/></g></g></g></svg>
+    <svg class="art" data-act="drill" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<radialGradient id="cave" cx=".5" cy=".62" r=".62"><stop offset="0" stop-color="#ff9a52"/><stop offset=".3" stop-color="#a23a24"/><stop offset=".68" stop-color="#3a1318"/><stop offset="1" stop-color="#12090c"/></radialGradient>
+<radialGradient id="egg" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#ffe2a0"/><stop offset=".35" stop-color="#ff8c4a"/><stop offset=".75" stop-color="#8e2a26"/><stop offset="1" stop-color="#2d0d12"/></radialGradient>
+<linearGradient id="steel" x1="0" x2="1"><stop offset="0" stop-color="#dbe7e7"/><stop offset=".35" stop-color="#7f9297"/><stop offset="1" stop-color="#182327"/></linearGradient>
+<linearGradient id="shaft" x1="0" x2="1"><stop offset="0" stop-color="#010405"/><stop offset="1" stop-color="#0c1c20"/></linearGradient>
+<linearGradient id="fade2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#04090b" stop-opacity=".9"/><stop offset=".45" stop-color="#04090b" stop-opacity="0"/></linearGradient>
+</defs>
+<path d="M0 262L125 254L237 261L333 261L450 253L539 257L632 274L697 250L762 262L857 264L985 268L1105 270L1208 252L1293 250L1405 254L1521 256L1604 259V800H0Z" fill="#16262b"/><path d="M0 262L125 254L237 261L333 261L450 253L539 257L632 274L697 250L762 262L857 264L985 268L1105 270L1208 252L1293 250L1405 254L1521 256L1604 259" fill="none" stroke="#5f8d92" stroke-opacity=".22" stroke-width="2"/><path d="M0 350L115 359L216 356L301 364L402 339L469 358L558 344L648 339L750 341L847 350L910 337L1015 358L1085 364L1181 359L1282 336L1383 345L1484 340L1596 363L1665 345V800H0Z" fill="#122026"/><path d="M0 350L115 359L216 356L301 364L402 339L469 358L558 344L648 339L750 341L847 350L910 337L1015 358L1085 364L1181 359L1282 336L1383 345L1484 340L1596 363L1665 345" fill="none" stroke="#5f8d92" stroke-opacity=".22" stroke-width="2"/><path d="M0 455L84 469L200 450L277 449L385 460L465 451L526 452L591 455L672 452L778 450L850 455L936 454L1022 444L1089 442L1156 464L1237 460L1316 460L1381 458L1503 459L1594 451L1658 444V800H0Z" fill="#0f1b20"/><path d="M0 455L84 469L200 450L277 449L385 460L465 451L526 452L591 455L672 452L778 450L850 455L936 454L1022 444L1089 442L1156 464L1237 460L1316 460L1381 458L1503 459L1594 451L1658 444" fill="none" stroke="#5f8d92" stroke-opacity=".22" stroke-width="2"/><path d="M0 580L127 575L239 586L324 581L409 573L525 579L647 567L735 579L851 573L965 592L1052 581L1136 567L1200 574L1292 573L1419 572L1508 579L1601 570V800H0Z" fill="#0c161a"/><path d="M0 580L127 575L239 586L324 581L409 573L525 579L647 567L735 579L851 573L965 592L1052 581L1136 567L1200 574L1292 573L1419 572L1508 579L1601 570" fill="none" stroke="#5f8d92" stroke-opacity=".22" stroke-width="2"/><path d="M0 690L101 677L201 694L275 694L386 704L451 691L560 678L675 682L756 686L853 697L973 701L1073 702L1186 692L1273 696L1367 686L1477 691L1546 703L1641 696V800H0Z" fill="#0a1215"/><path d="M0 690L101 677L201 694L275 694L386 704L451 691L560 678L675 682L756 686L853 697L973 701L1073 702L1186 692L1273 696L1367 686L1477 691L1546 703L1641 696" fill="none" stroke="#5f8d92" stroke-opacity=".22" stroke-width="2"/><path d="M1368 387l16 4l17 10l-16 8z" fill="#070e11" fill-opacity=".6"/><path d="M1366 728l17 -3l19 18l-17 3z" fill="#1a2b30" fill-opacity=".6"/><path d="M967 672l39 4l11 20l-39 -4z" fill="#1d3238" fill-opacity=".6"/><path d="M321 296l53 0l9 14l-53 8z" fill="#070e11" fill-opacity=".6"/><path d="M455 571l17 -2l10 18l-17 5z" fill="#070e11" fill-opacity=".6"/><path d="M1151 686l44 8l15 8l-44 -3z" fill="#1d3238" fill-opacity=".6"/><path d="M1424 594l21 7l16 12l-21 5z" fill="#1d3238" fill-opacity=".6"/><path d="M84 475l19 8l8 12l-19 1z" fill="#1d3238" fill-opacity=".6"/><path d="M174 568l43 4l11 20l-43 0z" fill="#070e11" fill-opacity=".6"/><path d="M478 678l45 4l9 9l-45 -3z" fill="#1a2b30" fill-opacity=".6"/><path d="M749 552l41 5l19 20l-41 3z" fill="#1d3238" fill-opacity=".6"/><path d="M1287 741l26 1l15 14l-26 -3z" fill="#1a2b30" fill-opacity=".6"/><path d="M342 480l24 -3l19 10l-24 1z" fill="#070e11" fill-opacity=".6"/><path d="M693 422l48 -8l19 10l-48 -4z" fill="#1a2b30" fill-opacity=".6"/><path d="M638 351l48 -5l15 20l-48 7z" fill="#1a2b30" fill-opacity=".6"/><path d="M991 559l18 8l11 14l-18 0z" fill="#070e11" fill-opacity=".6"/><path d="M469 682l25 -8l18 8l-25 5z" fill="#070e11" fill-opacity=".6"/><path d="M1114 757l43 1l16 20l-43 3z" fill="#1a2b30" fill-opacity=".6"/><path d="M1264 516l39 -4l12 20l-39 5z" fill="#070e11" fill-opacity=".6"/><path d="M1355 464l22 5l9 17l-22 -2z" fill="#1a2b30" fill-opacity=".6"/><path d="M1274 380l32 3l11 17l-32 8z" fill="#070e11" fill-opacity=".6"/><path d="M1382 607l19 -6l14 18l-19 -2z" fill="#070e11" fill-opacity=".6"/><path d="M1339 480l34 -3l12 8l-34 5z" fill="#1d3238" fill-opacity=".6"/><path d="M1073 776l19 3l20 9l-19 -2z" fill="#1d3238" fill-opacity=".6"/><path d="M1196 543l56 -6l20 9l-56 -2z" fill="#1a2b30" fill-opacity=".6"/><path d="M981 635l28 1l19 14l-28 5z" fill="#1d3238" fill-opacity=".6"/><path d="M1003 650l28 1l13 11l-28 7z" fill="#070e11" fill-opacity=".6"/><path d="M1100 610l47 6l20 14l-47 4z" fill="#070e11" fill-opacity=".6"/><path d="M641 435l42 5l17 8l-42 0z" fill="#1d3238" fill-opacity=".6"/><path d="M1106 524l58 3l14 14l-58 5z" fill="#1d3238" fill-opacity=".6"/><path d="M319 551l18 6l18 13l-18 5z" fill="#070e11" fill-opacity=".6"/><path d="M187 676l30 7l11 18l-30 3z" fill="#1a2b30" fill-opacity=".6"/><path d="M1593 323l23 -1l9 12l-23 -2z" fill="#1d3238" fill-opacity=".6"/><path d="M334 493l51 0l8 16l-51 -1z" fill="#1d3238" fill-opacity=".6"/><path d="M1538 339l27 -7l13 9l-27 -3z" fill="#070e11" fill-opacity=".6"/><path d="M125 739l55 1l17 18l-55 7z" fill="#1d3238" fill-opacity=".6"/><path d="M1497 366l55 5l10 19l-55 7z" fill="#1d3238" fill-opacity=".6"/><path d="M1146 476l58 -8l19 16l-58 -2z" fill="#1a2b30" fill-opacity=".6"/><path d="M843 368l27 1l15 16l-27 -3z" fill="#070e11" fill-opacity=".6"/><path d="M344 373l30 8l14 16l-30 6z" fill="#070e11" fill-opacity=".6"/><path d="M820 458l24 4l8 14l-24 -4z" fill="#070e11" fill-opacity=".6"/><path d="M1384 299l33 -4l9 10l-33 -3z" fill="#1a2b30" fill-opacity=".6"/><path d="M31 408l28 -8l15 19l-28 4z" fill="#1d3238" fill-opacity=".6"/><path d="M926 664l59 4l13 10l-59 4z" fill="#1a2b30" fill-opacity=".6"/><path d="M384 344l44 3l12 18l-44 2z" fill="#1a2b30" fill-opacity=".6"/><path d="M1511 309l54 -2l12 17l-54 8z" fill="#1a2b30" fill-opacity=".6"/>
+<g transform="translate(-100 -262) scale(1.09)"><g fill="none" stroke="#ff7a45" stroke-opacity=".55" stroke-width="5" stroke-linecap="round"><path d="M880 600C820 560 790 600 730 560S640 580 600 540" /><path d="M1360 610C1430 580 1450 640 1520 600S1590 620 1620 590" /><path d="M1180 760C1230 780 1300 770 1380 790" /><path d="M905 690C840 700 800 680 740 720" /><path d="M1300 545C1350 500 1420 520 1460 470" /></g>
+<path d="M880 640C870 560 960 520 1040 536C1090 500 1180 520 1220 530C1320 520 1390 580 1370 660C1390 730 1290 770 1190 758C1110 790 1000 770 950 750C890 740 870 700 880 640Z" fill="url(#cave)"/>
+<path d="M880 640C870 560 960 520 1040 536C1090 500 1180 520 1220 530C1320 520 1390 580 1370 660" fill="none" stroke="#ffb07a" stroke-opacity=".5" stroke-width="4"/>
+<g transform="translate(1020 640)"><g class="egg" style="animation-delay:-2.5s"><ellipse rx="22" ry="28" fill="url(#egg)"/><path d="M-8 15C-17 6 -11 -11 2 -12C12 -11 12 -1 3 -1C10 6 6 17 -8 15Z" fill="#2c070d" fill-opacity=".55"/><path d="M-1 -27C-3 -20 -13 -17 -17 -6M0 -27C3 -17 14 -17 17 -3M9 -17C8 -11 14 0 14 10M-11 -15C-14 -6 -17 3 -15 11" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-14 -8Q-12 -19 -4 -23" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1160 646)"><g class="egg" style="animation-delay:-2.5s"><ellipse rx="25" ry="32" fill="url(#egg)"/><path d="M-10 18C-20 6 -13 -13 3 -13C13 -13 13 -1 4 -1C11 6 6 20 -10 18Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -30C-3 -22 -14 -19 -19 -6M0 -30C3 -19 16 -19 20 -3M10 -19C10 -13 16 0 16 11M-13 -18C-16 -6 -20 3 -17 13" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-16 -10Q-14 -22 -5 -26" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1310 662)"><g class="egg" style="animation-delay:-0.5s"><ellipse rx="23" ry="30" fill="url(#egg)"/><path d="M-9 16C-19 6 -12 -12 2 -13C13 -12 13 -1 4 -1C10 6 6 19 -9 16Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -28C-3 -21 -14 -18 -18 -6M0 -28C3 -18 15 -18 19 -3M10 -18C9 -12 15 0 15 10M-12 -16C-15 -6 -19 3 -16 12" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-15 -9Q-13 -20 -5 -25" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(930 664)"><g class="egg" style="animation-delay:-3.0s"><ellipse rx="28" ry="36" fill="url(#egg)"/><path d="M-11 20C-22 7 -14 -14 3 -15C15 -14 15 -1 4 -1C12 7 7 22 -11 20Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -34C-4 -25 -16 -22 -22 -7M0 -34C4 -22 18 -22 22 -4M12 -22C11 -14 18 0 18 13M-14 -20C-18 -7 -22 4 -19 14" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-18 -11Q-16 -24 -6 -30" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1062 676)"><g class="egg" style="animation-delay:-2.5s"><ellipse rx="41" ry="52" fill="url(#egg)"/><path d="M-16 29C-32 10 -21 -21 4 -22C22 -21 22 -1 6 -1C18 10 10 32 -16 29Z" fill="#2c070d" fill-opacity=".55"/><path d="M-3 -49C-5 -36 -23 -31 -31 -10M0 -49C5 -31 26 -31 32 -5M17 -31C16 -21 26 0 26 18M-21 -29C-26 -10 -32 5 -27 21" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-26 -16Q-23 -35 -8 -43" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1200 680)"><g class="egg" style="animation-delay:-1.5s"><ellipse rx="39" ry="50" fill="url(#egg)"/><path d="M-15 28C-31 10 -20 -20 4 -21C21 -20 21 -1 6 -1C17 10 10 31 -15 28Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -48C-5 -35 -22 -30 -30 -10M0 -48C5 -30 25 -30 31 -5M16 -30C15 -20 25 0 25 18M-20 -28C-25 -10 -31 5 -26 20" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-25 -15Q-22 -34 -8 -41" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(985 700)"><g class="egg" style="animation-delay:-2.5s"><ellipse rx="36" ry="46" fill="url(#egg)"/><path d="M-14 25C-29 9 -18 -18 4 -19C19 -18 19 -1 6 -1C16 9 9 29 -14 25Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -44C-5 -32 -21 -28 -28 -9M0 -44C5 -28 23 -28 29 -5M15 -28C14 -18 23 0 23 16M-18 -25C-23 -9 -29 5 -24 18" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-23 -14Q-20 -31 -7 -38" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1268 700)"><g class="egg" style="animation-delay:-0.5s"><ellipse rx="30" ry="38" fill="url(#egg)"/><path d="M-11 21C-24 8 -15 -15 3 -16C16 -15 16 -1 5 -1C13 8 8 24 -11 21Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -36C-4 -27 -17 -23 -23 -8M0 -36C4 -23 19 -23 24 -4M12 -23C11 -15 19 0 19 13M-15 -21C-19 -8 -24 4 -20 15" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-19 -11Q-17 -26 -6 -31" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g><g transform="translate(1130 706)"><g class="egg" style="animation-delay:-1.5s"><ellipse rx="34" ry="44" fill="url(#egg)"/><path d="M-13 24C-27 9 -18 -18 4 -18C18 -18 18 -1 5 -1C15 9 9 27 -13 24Z" fill="#2c070d" fill-opacity=".55"/><path d="M-2 -42C-4 -31 -20 -26 -26 -9M0 -42C4 -26 22 -26 27 -4M14 -26C13 -18 22 0 22 15M-18 -24C-22 -9 -27 4 -23 18" fill="none" stroke="#5c1016" stroke-opacity=".6" stroke-width="2"/><path d="M-22 -13Q-19 -30 -7 -36" fill="none" stroke="#fff3d8" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g></g>
+</g><rect x="1084" y="262" width="56" height="110" fill="url(#shaft)"/><path d="M1084 262V366M1140 262V366" stroke="#6fa2a6" stroke-opacity=".5" stroke-width="3"/>
+<rect x="1101" y="120" width="22" height="262" fill="url(#steel)"/><g stroke="#0b1316" stroke-opacity=".7" stroke-width="3"><path d="M1101 150h22"/><path d="M1101 190h22"/><path d="M1101 230h22"/><path d="M1101 270h22"/><path d="M1101 310h22"/><path d="M1101 350h22"/></g>
+<g transform="translate(0 -160)"><g class="bit"><path d="M1090 540H1134L1126 580L1112 606L1098 580Z" fill="url(#steel)"/><path d="M1092 552L1130 562M1096 570L1126 580" stroke="#0b1316" stroke-width="4"/></g></g>
+<g><path d="M1050 262L1088 40H1136L1174 262" fill="none" stroke="url(#steel)" stroke-width="9"/><path d="M1056 226L1160 176M1168 226L1064 176M1066 170L1150 124M1158 170L1074 124M1074 116L1140 78" stroke="#51666b" stroke-width="5"/><path d="M1078 36H1146V54H1078Z" fill="#dbe7e7"/><circle class="lamp" cx="1112" cy="28" r="7" fill="#ff5a4a"/></g>
+<path d="M790 262V196L812 176H930L952 196V262Z" fill="url(#hull)"/><path d="M790 196L812 176H930L952 196" fill="none" stroke="#f3ffff" stroke-opacity=".7" stroke-width="3"/><path d="M806 214H936" stroke="#0b1316" stroke-width="3"/><g fill="#ffcf8c"><path d="M812 224h18v12h-18zM840 224h18v12h-18zM900 224h18v12h-18z"/></g>
+<path d="M690 262V226L704 212H770V262Z" fill="url(#hull)"/><path d="M690 246H770" stroke="#ff8a2a" stroke-width="5"/>
+<path d="M1200 262V214H1330L1350 234V262Z" fill="url(#hull)"/><g fill="#8df2ee"><path d="M1214 228h12v18h-12zM1234 228h12v18h-12zM1254 228h12v18h-12z"/></g>
+<path d="M952 240H1056M1168 244H1200" stroke="#7f9297" stroke-width="8"/>
+<path d="M640 262H1400" stroke="#9fc4c6" stroke-opacity=".7" stroke-width="4"/>
+<rect width="1600" height="800" fill="url(#fade2)"/></svg>
+    <div class="art" data-act="hive" aria-hidden="true"><i class="glow"></i><canvas data-foe="jelly" width="360" height="360" style="--x:50%;--y:26%;--z:16;--d:0s;--b:0.35"></canvas><canvas data-foe="jelly" width="360" height="360" style="--x:64%;--y:12%;--z:20;--d:1.1s;--b:0.45"></canvas><canvas data-foe="bomber" width="720" height="720" style="--x:82%;--y:20%;--z:34;--d:0.4s;--b:0.75"></canvas><canvas data-foe="ground" width="360" height="360" style="--x:52%;--y:62%;--z:18;--d:0.7s;--b:0.35"></canvas><canvas data-foe="runner" width="360" height="360" style="--x:61%;--y:66%;--z:17;--d:0.2s;--b:0.45"></canvas><canvas data-foe="spitter" width="720" height="720" style="--x:67%;--y:58%;--z:32;--d:1.4s;--b:0.6"></canvas><canvas data-foe="jelly" width="360" height="360" style="--x:57%;--y:40%;--z:28;--d:0.9s;--b:0.75"></canvas><canvas data-foe="ground" width="720" height="720" style="--x:76%;--y:72%;--z:42;--d:0.5s;--b:0.85"></canvas><canvas data-foe="brute" width="720" height="720" style="--x:92%;--y:58%;--z:76;--d:0s;--b:1"></canvas><i class="mist"></i></div>
+    <div class="art" data-act="link" aria-hidden="true"><svg viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice">
+<defs><radialGradient id="core"><stop offset="0" stop-color="#7ff5ef" stop-opacity=".5"/><stop offset=".6" stop-color="#2a8f92" stop-opacity=".14"/><stop offset="1" stop-color="#2a8f92" stop-opacity="0"/></radialGradient></defs>
+<rect width="1600" height="800" fill="#03080a" fill-opacity=".72"/>
+<circle cx="1130" cy="330" r="420" fill="url(#core)"/>
+<g fill="none" stroke="#5fe3e0" stroke-opacity=".25" stroke-width="2"><circle cx="1130" cy="330" r="268"/><circle cx="1130" cy="330" r="200" stroke-dasharray="3 17"/><path d="M560 330H860M1398 330H1640M1130 62V-20M1130 598V700"/></g>
+<g fill="none" stroke="#17343a" stroke-width="20"><path  style="animation-delay:0.5s" d="M1150.5 95.9A235 235 0 0 1 1346.3 238.2"/><path  style="animation-delay:0.8s" d="M1359.0 277.1A235 235 0 0 1 1284.2 507.4"/><path  style="animation-delay:1.2s" d="M1251.0 531.4A235 235 0 0 1 1009.0 531.4"/><path  style="animation-delay:1.5s" d="M975.8 507.4A235 235 0 0 1 901.0 277.1"/><path  style="animation-delay:1.9s" d="M913.7 238.2A235 235 0 0 1 1109.5 95.9"/></g><g fill="none" stroke="#6ff0ea" stroke-width="20"><path class="seg5" style="animation-delay:0.5s" d="M1150.5 95.9A235 235 0 0 1 1346.3 238.2"/><path class="seg5" style="animation-delay:0.8s" d="M1359.0 277.1A235 235 0 0 1 1284.2 507.4"/><path class="seg5" style="animation-delay:1.2s" d="M1251.0 531.4A235 235 0 0 1 1009.0 531.4"/><path class="seg5" style="animation-delay:1.5s" d="M975.8 507.4A235 235 0 0 1 901.0 277.1"/><path class="seg5" style="animation-delay:1.9s" d="M913.7 238.2A235 235 0 0 1 1109.5 95.9"/></g></svg>
+<div class="trio"><canvas width="220" height="220"></canvas><canvas width="220" height="220"></canvas><canvas width="220" height="220"></canvas></div><canvas class="fused" width="360" height="360"></canvas></div>
+    <div class="cap">
+      <div id="story-text"></div>
+      <div class="foot"><span id="story-dots" aria-hidden="true"></span><button id="story-next" type="button" class="primary">继续</button></div>
+    </div>
+    <button id="story-skip" type="button">跳过</button>
+  </section>
+
+  <section class="overlay shade" id="brief" hidden>
     <div class="card">
-      <h1>Overstack</h1>
-      <ol>
-        <li>右侧选一块，再点场地里的一列，方块从上方落下。按住可滑动瞄准，松手才落。</li>
-        <li id="rule-merge"></li>
-        <li id="rule-goal"></li>
-      </ol>
-      <ul id="legend"></ul>
-      <div class="row"><button id="start" type="button" class="primary">开始</button><button id="menu-codex" type="button">图鉴</button><button id="menu-settings" type="button">设置</button></div>
+      <h2>操作要领</h2>
+      <ol id="brief-list"></ol>
+      <div class="row end"><button id="brief-go" type="button" class="primary">进入战场</button></div>
     </div>
   </section>
 
-  <section class="overlay" id="settings" hidden>
+  <section class="overlay shade" id="settings" hidden>
     <form class="card">
       <h2>设置</h2>
       <div class="opts">
@@ -63,45 +142,55 @@
       <fieldset class="opt"><span><b>方块种类</b><small>10 种里多出的 6 种是占位图形</small></span>
         <span class="seg"><label><input type="radio" name="types" value="4" id="types-4"><i>4 种</i></label><label><input type="radio" name="types" value="10" id="types-10"><i>10 种</i></label></span>
       </fieldset>
-      <div class="row"><button type="submit" class="primary" id="settings-ok"></button><button type="button" id="settings-cancel">取消</button></div>
+      <div class="row end"><button type="button" id="settings-cancel">取消</button><button type="submit" class="primary" id="settings-ok"></button></div>
     </form>
   </section>
 
-  <section class="overlay" id="paused" hidden>
+  <section class="overlay shade" id="paused" hidden>
     <div class="card small">
       <h2>已暂停</h2>
-      <div class="row"><button id="resume" type="button" class="primary">继续</button><button id="restart" type="button">重开</button></div>
-      <div class="row"><button id="paused-codex" type="button">图鉴</button></div>
+      <button id="resume" type="button" class="primary">继续</button>
+      <div class="row"><button id="restart" type="button">重开</button><button id="paused-codex" type="button">异种档案</button></div>
+      <div class="row"><button id="paused-brief" type="button">操作要领</button><button id="quit" type="button">回主界面</button></div>
     </div>
   </section>
 
-  <section class="overlay" id="codex" hidden>
+  <section class="overlay shade" id="codex" hidden>
     <div class="card codex">
-      <div class="bar"><h2>图鉴</h2><button id="codex-close" type="button" aria-label="关闭图鉴" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="bar"><h2>异种档案</h2><button id="codex-close" type="button" aria-label="关闭档案" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="scroll">
-        <h3>方块</h3>
-        <ul id="codex-blocks" class="entries"></ul>
-        <h3>敌人</h3>
         <ul id="codex-foes" class="entries"></ul>
+        <h3>防御模块</h3>
+        <ul id="codex-blocks" class="entries"></ul>
       </div>
     </div>
   </section>
 
-  <section class="overlay" id="result" hidden>
-    <div class="card">
-      <h2 id="result-title"></h2>
-      <p id="result-sub"></p>
-      <dl id="result-stats"></dl>
-      <table><thead><tr><th scope="row">波次</th></tr></thead><tbody><tr><th scope="row">场上激活数</th></tr><tr><th scope="row">累计激活数</th></tr></tbody></table>
-      <div class="row"><button id="again" type="button" class="primary">再来一局</button><button id="result-settings" type="button">改设置</button></div>
+  <section class="overlay shade" id="result" hidden>
+    <div class="card wide">
+      <div class="ending">
+        <h2 id="result-title"></h2>
+        <div id="result-story"></div>
+        <div class="row"><button id="again" type="button" class="primary">再来一局</button></div>
+        <div class="row"><button id="result-settings" type="button">改设置</button><button id="result-menu" type="button">主界面</button></div>
+      </div>
+      <div class="report">
+        <p id="result-sub"></p>
+        <dl id="result-stats"></dl>
+        <table><thead><tr><th scope="row">波次</th></tr></thead><tbody><tr><th scope="row">场上激活数</th></tr><tr><th scope="row">累计激活数</th></tr></tbody></table>
+      </div>
     </div>
   </section>
 </div>
 <script src="config.js"></script>
 <script src="src/board.js"></script>
 <script src="src/game.js"></script>
+<script src="src/art/foes.js"></script>
+<script src="src/art/tiles.js"></script>
+<script src="src/art/scene.js"></script>
 <script src="src/render.js"></script>
 <script src="src/sound.js"></script>
+<script src="src/story.js"></script>
 <script src="src/main.js"></script>
 </body>
 </html>
