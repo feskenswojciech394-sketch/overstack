@@ -6,34 +6,80 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `config.js` | 所有数值：场地、节奏、方块、等级、救场、敌人、波次、技能 |
+| `config.js` | 所有数值：场地、节奏、等级、模块、敌人、关卡、编队、救场、技能、星星、强化 |
 | `src/board.js` | 棋盘规则：下落、空中合成、塌落、连锁。独立模块，细节写在文件开头 |
-| `src/game.js` | 一局的逻辑：发牌、路障、敌人、波次、攻击、技能、统计。不碰画面 |
+| `src/game.js` | 一局的逻辑：发牌、路障、敌人、波次、模块怎么干活、技能、统计。不碰画面 |
 | `src/art/tiles.js` | 方块的绘图工具、发光、损伤和护盾 |
-| `src/art/blocks.js` | 每种方块的画法 |
-| `src/art/arms.js` | 武器放出去的东西：弹丸、地雷、飞锯、身上的火苗 |
+| `src/art/blocks.js` | 每种模块的画法 |
+| `src/art/arms.js` | 模块放出去的东西：弹丸、地雷、无人机 |
 | `src/art/foes.js` | 敌人 |
 | `src/art/scene.js` | 战场、基地、主界面背景 |
-| `src/render.js` | 把美术拼成画面：布局、瞄准和合成提示、弹道、特效 |
+| `src/render.js` | 把美术拼成画面：布局、瞄准和合成提示、光束、弹道、特效 |
 | `src/music.js` | 配乐 |
 | `src/sound.js` | 音效和总音量 |
-| `src/story.js` | 剧情、通讯、档案文字 |
-| `src/main.js` | 主界面、操作、设置、结算，把上面这些接起来 |
+| `src/story.js` | 剧情、通讯、关卡提示、档案文字 |
+| `src/main.js` | 主界面、选关和编队、操作、设置、进度、结算，把上面这些接起来 |
 
-逻辑不知道画面和声音的存在。发生的事放进 `game.events`，由 `main.js` 每帧交给 `render.js` 和 `sound.js`。
+逻辑不知道画面和声音的存在。持续的状态由画面直接读，比如 `game.enemies`、`game.beams`、`game.mines`、`game.drones`；一次性的事放进 `game.events`，由 `main.js` 每帧交给 `render.js` 和 `sound.js`。
+
+## 开一局
+
+```js
+new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], stage: 0, upgrades: { laser: 1 } }, rng)
+```
+
+- `loadout`：编队，模块 id 的数组。不写用 `config.loadout.initial`。
+- `stage`：第几关，从 0 数。本关的波次在 `game.waves`。
+- `upgrades`：每种模块强化了几次，不写就是没强化。
+- `rng`：返回 [0,1) 的函数，测试时换成固定序列，结果可重复。
+- `Game.modules(CONFIG, n)`：守住 n 关之后能用哪些模块。
+- `game.stars`：守住后得几颗星，没守住是 0。
+
+## 存档
+
+全部在 localStorage，键都以 `overstack.` 开头：
+
+| 键 | 内容 |
+| --- | --- |
+| `overstack.progress` | 按顺序守住了几关，数字 |
+| `overstack.stars` | 每关拿过的最多星星，数组 |
+| `overstack.upgrades` | 强化，`{ 模块 id: 次数 }` |
+| `overstack.upgradesAll` | “全部解锁”开着时用的那份强化，和正常进度分开 |
+| `overstack.loadout` | 上次的编队，模块 id 的数组 |
+| `overstack.settings` | 设置面板的开关，`all` 是“全部解锁” |
+| `overstack.story`、`overstack.brief` | 剧情、操作要领看过了没有，看过的不再自动弹 |
+
+读出来不合规的会自动修正：没解锁的模块去掉，编队不够最少种数就用默认的补，强化次数超过星星数就从后往前退。声音开关不存。
 
 ## 调数值
 
-1. 改 `config.js`，刷新页面就生效。
-2. 跑 `npm run sim`，让机器人在 11 种设置下各打 200 局，看胜率、危急后翻盘率、败在第几波。局数可以自己给：`node tools/sim.js 100`。
-3. 主要看**危急后翻盘率**：基地跌到一半以下之后还能赢的比例。它比胜率更能说明“还能救”。
+1. 改 `config.js`，刷新页面就生效。字段的意思写在各段的注释里。
+2. 跑 `npm run sim`，让机器人打每一关，按“关卡 × 打法”出表，每格是 `胜率/危急后翻盘率`。
+   默认每格 60 局，一两分钟跑完；想快点看个大概，自己给局数：`node tools/sim.js 20`。局数越少越不准，60 局的误差大约 ±6%。
+3. 主要看**危急后翻盘率**：基地跌到一半以下之后还能守住的比例。它比胜率更能说明“还能救”。
 
-现在的目标：普通手速胜率八成左右，危急后至少一半能翻盘。机器人比真人死板，只能用来比较改动前后。
+各种打法在 `tools/sim.js` 的 `COLUMNS` 里：
 
-机器人有两个参数，在 `tools/sim.js` 的 `cases` 里给：
+| 打法 | 看什么 |
+| --- | --- |
+| 合理编队 | 带上这一关的克制模块，编队写在 `PICKS`。应该赢多输少，危急后至少一半能翻盘 |
+| 从不强化 | 星星一颗不花还能不能过 |
+| 初始三种 | 不换编队行不行。后面的关应该明显更难，不然编队没有意义 |
+| 全部都带 | 带得太杂会难多少 |
+| 慢手 | 手速慢的人还有没有机会 |
+| 憋五连 | 会憋应该更稳或差不多，不会憋也要能赢 |
+| 关救场 | 救场机制起了多大作用 |
+| 强化 9 次 | 强化之后会不会一面倒 |
 
-- `delay`：隔几秒放一块，代表手速。
-- `combo`：憋到几块才合。3 是有就合；4、5 会在局面不急时左右各摆两块、中间留空最后补。用它看“会憋”和“不会憋”差多少：会憋应该更稳，但不会憋也要能赢。
+第二张表是“合理编队”的细节：剩血、丢模块、拿几颗星、败在第几波。调 `stars` 的两条线时看它。
+
+机器人有两个参数：`delay` 是隔几秒放一块，代表手速；`combo` 是憋到几块才合，3 是有就合，4、5 会在局面不急时左右各摆两块、中间留空最后补。它比真人死板，只能用来比较改动前后。
+
+### 等级
+
+`levels` 是每一级的倍率。`_statsOf` 用它、模块自己的数值和强化次数，算出当前实际数值，画面要射程也从这里取。
+
+升级主要涨射速和射程，单发伤害只涨一点。单发伤害涨多了，高等级激光就能打穿甲壳，高斯便没了用处。
 
 ### 合成的档位
 
@@ -41,40 +87,79 @@
 
 - 棋盘从大到小找第一个够得着、又不超过 `maxLevel` 的档位。
 - 按 `count` 从小到大写。最小的那一档决定至少几块才合成，而且必须只升 1 级，不然快到最高级时找不到能用的档位，会报错。
-- 加减档位、改块数都可以。画面提示和结算统计会跟着变；操作要领要用到带护盾和升两级的档位，两种至少各留一个。改完跑测试，有几项测试写死了现在的档位。
+- 画面提示和结算统计会跟着变。操作要领要用到带护盾和升两级的档位，两种至少各留一个。有几项测试写死了现在的档位。
 
-## 加一种方块
+## 加一种模块
 
-1. `config.js` 的 `blocks` 加一条。`attack` 选现成的，见下表；`special: true` 的不进随机队列。
-2. `src/art/blocks.js` 里加一个和 `icon` 同名的画法，工具在 `tiles.js` 的 `toolbox`。轮廓和核心都要和已有的明显不同，每种只留几个大块面。
+1. `config.js` 的 `blocks` 加一条，注释里有字段说明。先想清楚它对付什么、和已有的有什么不同；答不上来就别加，队列里多一种用不上的，别的就更难凑齐。
+2. 放进某一关的 `gives`，每种只能给一次，要早于或同时于需要它的敌人。`special: true` 的不进队列，不用给。
+3. `src/art/blocks.js` 里加一个和 `id` 同名的画法，工具在 `tiles.js` 的 `toolbox`。轮廓和核心都要和已有的明显不同，每种只留几个大块面。没写会借用激光的样子。
    颜色在 `config.js`：`color` 是核心的霓虹色，`casing`、`trim` 是外壳的主色和配色，三个最好不同色系。未激活时的压暗、核心大小和发光由工具统一处理。
-3. 用了新的 `attack`，要在 `game.js` 的 `_act` 里实现，并在 `story.js` 的 `tiles` 里写说明，少了会报错。弹丸的样子在 `arms.js` 的 `TAILS`，不写就用通用的。
+4. `attack` 能用现成的就用现成的。新的要在 `game.js` 里实现，在 `story.js` 的 `tiles` 里写 `use`、`role`、`lore`，少了会报错。会发射弹丸的，在 `arms.js` 的 `SHOTS` 里加样子，少了也会报错。
 
 现成的 `attack`：
 
-| 值 | 作用 | 专用字段 |
-| --- | --- | --- |
-| `laser` | 瞬间命中最近的敌人 | |
-| `pulse` | 以自己为中心的范围伤害 | |
-| `missile` | 追踪弹，只打空中 | |
-| `heal` | 修复周围一圈方块 | `amount` |
-| `bolt` | 普通追踪弹 | |
-| `lance` | 挑血最多的打，无视减伤 | `push` 把地面怪顶退几格；敌人写了 `heavy` 就顶不动 |
-| `guard` | 打最近的敌人 | `intercept` 每隔几秒拦一发敌弹 |
-| `mine` | 往墙外布雷，见 `_layMine`、`_updateMines` | `blast` 爆炸半径，`stock` 每块最多留几颗 |
-| `drone` | 放出飞锯追敌人，见 `_updateDrones` | |
-| `burn` | 命中后持续掉血，期间减伤失效 | `burn` 的 `time` 和 `dps` |
-| `wall` | 不攻击 | |
+| 值 | 作用 | 专用字段 | 在哪 |
+| --- | --- | --- | --- |
+| `laser` | 锁住目标持续照射，几级几道 | `beam`：`time` 照多久，`tick` 多久结算一次。`damage` 是每道每秒的伤害，`cooldown` 是照完歇多久 | `_shine` |
+| `plasma` | 追踪光球，命中后溅射 | `speed`、`blast` 溅射半径，`spill` 旁边的吃几成 | `_strike` |
+| `flak` | 追踪弹，只打空中 | `speed` | `_act` |
+| `heal` | 修伤得最重的一块，没有就补基地 | `amount`、`reach`，`base` 每次给基地补几点 | `_mend` |
+| `mine` | 往墙外布雷 | `blast` 爆炸半径，`spill` 旁边的吃几成，`stock` 1 级时最多留几颗 | `_layMine`、`_updateMines` |
+| `gauss` | 瞬间贯穿整条直线，无视甲壳和护膜 | `spill` 路上顺带的吃几成 | `_rail` |
+| `guard` | 打最近的敌人，并拦截敌弹 | `speed`、`intercept` 隔几秒拦一发 | `_intercept` |
+| `emp` | 清护膜、瘫痪，不扣血 | `targets`、`stun`、`immune`，`expose` 瘫痪时多受几成伤害 | `_zap` |
+| `drone` | 放出无人机追敌人，几级几架 | `speed` | `_updateDrones` |
+| `wall` | 不攻击 | | |
 
-- `split: true` 表示几级就几道，总伤害平分，目前 `laser` 和 `drone` 支持。
-- 等级倍率由 `_statsOf` 统一算。新字段要跟着等级变，也加在那里。
-- 新武器要有专长，但离了专长也得能打，免得队列里塞满用不上的。
+`armor`、`startLevel`、`reach` 每种都能用。新字段要跟着等级或强化变，加在 `_statsOf` 里。
+
+## 加一关
+
+1. `config.js` 的 `stages` 加一条：`id`、`name`、`gives`、`waves`。顺序就是解锁顺序。每波的 `enemies` 写来什么、来多少，`duration`、`bursts`、`hpMul` 的意思见注释。
+2. `src/story.js` 的 `stages` 里用同一个 `id` 加 `tip`（出战页怎么防）和 `open`（开局弦说的话），少了会报错；除了最后一关，还要写 `won`。最后一关守住后用 `endings.won`，所以加在末尾时，要给原来的最后一关补上 `won`。
+3. 波数不是 5 时，`story.js` 的 `comms.waveStart`、`comms.waveEnd` 也要跟着改，它们按第几波取。
+4. `tools/sim.js` 的 `PICKS` 里给这一关写一套合理编队，不然模拟会报错。
+5. 出战页一排放所有关卡，加多了要看看窄屏放不放得下。
 
 ## 加一种敌人
 
 1. `config.js` 的 `enemies` 加一条，并放进某一波。
 2. `src/art/foes.js` 加画法；没有时会用一个通用的样子。
-3. `src/story.js` 的 `foes` 里补通讯、来历和应对，少了会报错。
+3. `src/story.js` 的 `foes` 里补 `intro`、`lore`、`tip`，少了会报错。
+4. 有模块专门对付它时，看看 `main.js` 的 `COUNTERS` 能不能认出来，出战页靠它给模块加小标记。
+
+## 事件
+
+`game.events` 里每条都有 `type`。坐标单位是格，`color` 是模块的颜色。画面和音效不认识的会忽略。
+
+| 事件 | 什么时候 | 附带 |
+| --- | --- | --- |
+| `place`、`move` | 玩家投下、挪动 | `col` |
+| `land` | 方块落定 | `col, row` |
+| `merge` | 合成 | `block, col, row, from, level, tier, consumed, eaten, chain, air, color` |
+| `laser` | 光束刚锁住目标，只发一次；照着的过程看 `game.beams` | `x, y, tx, ty, color` |
+| `shoot` | 发射弹丸或扔雷 | `attack` |
+| `hit` | 弹丸命中，或砸怪 | `x, y, color` |
+| `splash` | 等离子命中溅射 | `x, y, range, color` |
+| `rail` | 高斯开炮，从炮口到射程尽头 | `x, y, tx, ty, color` |
+| `emp` | 电磁放电 | `x, y, color, range, targets` |
+| `heal` | 维修，连到被修的那块；补基地时连到基地 | `x, y, tx, ty, color` |
+| `intercept` | 拦下敌弹 | `x, y, tx, ty, color` |
+| `mineBlast` | 地雷爆炸 | `x, y, range, color` |
+| `cut` | 无人机打中 | `x, y, color` |
+| `shieldBreak` | 方块的护盾破了 | `col, row, block` |
+| `blockBreak` | 方块被打掉 | `col, row, block` |
+| `foeShield` | 结膜母体给周围套护膜 | `x, y, range` |
+| `foeShieldBreak` | 敌人的护膜破了 | `x, y, radius` |
+| `foeHit` | 酸液、孢子弹落地 | `x, y, kind` |
+| `blast` | 飞行怪撞上方块自爆 | `x, y, kind` |
+| `kill` | 敌人被打死 | `x, y, kind` |
+| `baseHit` | 敌人到达基地 | `y` |
+| `freeze` | 用了冰冻 | |
+| `lastStand` | 触发最后防线 | |
+| `wave` | 一波开始。`fresh` 是前面的关和波都没见过的敌人 | `wave, fresh` |
+| `won`、`lost` | 一局结束 | |
 
 ## 测试
 

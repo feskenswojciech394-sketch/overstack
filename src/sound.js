@@ -8,7 +8,11 @@ var Sound = (() => {
   let musicOn = true;
   const syncMusic = () => Music.setVolume(musicOn && !muted ? 1 : 0); // 静音时音乐也不再计算
   const lastAt = {};
-  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, cut: 0.12, intercept: 0.1, mineBlast: 0.14, shieldBreak: 0.12, lance: 0.15, land: 0.05, heal: 0.6 };
+  // 同一种声音两次之间至少隔几秒；越常触发的隔得越久、声音越轻
+  const MIN_GAP = {
+    laser: 0.17, 'shoot:plasma': 0.13, 'shoot:flak': 0.13, 'shoot:guard': 0.1, shoot: 0.12, splash: 0.13, rail: 0.16, emp: 0.2, cut: 0.12, intercept: 0.1, mineBlast: 0.14, heal: 1.6,
+    kill: 0.07, blast: 0.08, foeHit: 0.08, foeShield: 0.25, foeShieldBreak: 0.1, land: 0.05, blockBreak: 0.08, shieldBreak: 0.12,
+  };
 
   function build() {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -125,6 +129,7 @@ var Sound = (() => {
     src.stop(t + dur);
   }
 
+  let beamNote = 0;
   const play = {
     place: () => burst(500, 0.16, { type: 'bandpass', to: 1500, vol: 0.05 }),
     move: () => burst(500, 0.2, { type: 'bandpass', to: 1500, vol: 0.06 }),
@@ -146,14 +151,38 @@ var Sound = (() => {
         burst(400, 0.5, { type: 'bandpass', vol: 0.1, to: 2200, q: 1.2, attack: 0.24, wet: true });
       }
     },
-    laser: () => tone(1500, 0.09, { type: 'sawtooth', vol: 0.014, to: 380 }),
-    pulse: () => { tone(85, 0.3, { vol: 0.13, to: 38 }); burst(260, 0.22, { vol: 0.05, to: 900 }); },
-    shoot: () => burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 }),
-    lance: () => { tone(190, 0.24, { type: 'sawtooth', vol: 0.04, to: 48 }); burst(2600, 0.16, { vol: 0.06, to: 300 }); },
+    // 光束锁住目标时响一次：短促一声锁定，拖一小段嗡鸣。几道接着起手时轮流取和弦里的音，叠在一起不糊
+    laser: () => {
+      const f = [220, 330, 262][beamNote++ % 3];
+      tone(f * 3, 0.06, { type: 'triangle', vol: 0.022, to: f * 5 });
+      tone(f, 0.38, { type: 'triangle', vol: 0.013, to: f * 0.97, delay: 0.03, attack: 0.03, fm: [2.01, 0.5] });
+    },
+    heal: () => tone(587, 0.16, { vol: 0.009, to: 880, attack: 0.04 }),
+    // 三种弹丸的出手声：光球圆润，防空弹是一下点火，拦截炮只有轻轻一嗒
+    'shoot:plasma': () => tone(330, 0.17, { vol: 0.024, to: 165, attack: 0.018, fm: [0.5, 0.5] }),
+    'shoot:flak': () => { burst(520, 0.19, { type: 'bandpass', vol: 0.075, to: 2300, q: 1.3, attack: 0.02 }); tone(125, 0.08, { vol: 0.035, to: 62 }); },
+    'shoot:guard': () => burst(2100, 0.035, { type: 'bandpass', vol: 0.06, to: 1300, q: 3, attack: 0.001 }),
+    shoot: () => { tone(210, 0.12, { vol: 0.028, to: 95 }); burst(600, 0.07, { vol: 0.025 }); }, // 抛雷等其余的
+    splash: () => burst(1000, 0.11, { type: 'bandpass', vol: 0.05, to: 380, q: 1.1 }),
+    // 高斯：蓄能只有一瞬，随后一声沉的
+    rail: () => {
+      tone(260, 0.06, { type: 'triangle', vol: 0.03, to: 1500, attack: 0.04 });
+      tone(165, 0.3, { vol: 0.11, to: 36, delay: 0.05 });
+      burst(2800, 0.2, { vol: 0.1, to: 170, delay: 0.05 });
+      tone(420, 0.28, { vol: 0.02, to: 300, delay: 0.06, fm: [2.76, 1], wet: true });
+    },
+    // 电磁：几下零碎的火花，底下一道往下滑的嗡声
+    emp: () => {
+      tone(880, 0.26, { type: 'sawtooth', vol: 0.032, to: 110, fm: [0.11, 0.6] });
+      [0, 0.035, 0.08, 0.15].forEach((d, i) => burst(3000 - i * 550, 0.03, { type: 'bandpass', vol: 0.15 - i * 0.02, q: 2.5, delay: d, attack: 0.001 }));
+    },
     intercept: () => { burst(3400, 0.09, { type: 'bandpass', vol: 0.06, to: 1200, q: 2 }); tone(1320, 0.12, { vol: 0.025, to: 660 }); },
     cut: () => burst(4200, 0.08, { type: 'bandpass', vol: 0.03, to: 2600, q: 7 }),
     mineBlast: () => { tone(120, 0.26, { vol: 0.11, to: 40 }); burst(1200, 0.24, { vol: 0.08, to: 140 }); },
     shieldBreak: () => { burst(4200, 0.26, { type: 'bandpass', vol: 0.06, to: 1800, q: 1.2, wet: true }); tone(988, 0.25, { vol: 0.035, to: 370, fm: [2.76, 0.8] }); },
+    // 对方的护膜是软的：套上时黏黏地“啵”一声，破了是漏气，和我方护盾的玻璃声分开
+    foeShield: () => { tone(150, 0.1, { vol: 0.055, to: 430, attack: 0.03 }); tone(240, 0.09, { vol: 0.045, to: 560, delay: 0.09, attack: 0.02 }); burst(420, 0.2, { vol: 0.03, to: 1100, q: 5, attack: 0.07 }); },
+    foeShieldBreak: () => { tone(540, 0.11, { vol: 0.045, to: 130 }); burst(1500, 0.17, { type: 'bandpass', vol: 0.09, to: 320, q: 1.4 }); },
     kill: () => { burst(1100, 0.13, { type: 'bandpass', vol: 0.11, to: 240, q: 5 }); tone(330, 0.14, { vol: 0.03, to: 95, fm: [0.37, 1.4] }); },
     blast: () => { tone(130, 0.4, { vol: 0.2, to: 30 }); burst(1500, 0.38, { vol: 0.16, to: 110 }); },
     blockBreak: () => { burst(2400, 0.2, { type: 'bandpass', vol: 0.12, to: 500, q: 1.4 }); tone(410, 0.24, { vol: 0.05, to: 130, fm: [1.41, 1.6] }); },
@@ -202,7 +231,8 @@ var Sound = (() => {
     consume(events) {
       const seen = new Set(); // 同一帧同一种声音只响一次
       for (const e of events) {
-        const name = e.type === 'shoot' && e.heavy ? 'lance' : e.type; // 单算一种，免得被密集的普通开火盖住
+const kind = `${e.type}:${e.attack}`; // 出手声按武器分开，互不盖住
+        const name = play[kind] ? kind : e.type;
         if (seen.has(name)) continue;
         seen.add(name);
         if (name === 'lastStand') Music.duck();

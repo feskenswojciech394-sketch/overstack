@@ -1,5 +1,6 @@
 // 一个反应不快的简单机器人：能合成就合成，否则凑对子，再不行就摊平。只用来估平衡和做冒烟测试。
 // combo 是憋到几块才合：3 是有就合；4、5 会在不急的时候左右各摆两块、中间留空最后补。
+// 够得近的（含维修）往前放，够得远的放后面。
 module.exports = class Bot {
   constructor(game, { delay = 1.2, frontCol = 9, combo = 3 } = {}) {
     Object.assign(this, { game, delay, frontCol, combo, timer: 0 });
@@ -41,7 +42,7 @@ module.exports = class Bot {
     if (p.merge && (!calm || p.tier.count >= this.combo)) return 100 + p.tier.count * 10 + col * 0.1;
     if (p.merge) return 6 + p.tier.count; // 不急：有地方憋就先憋，没地方再合
     const same = (c, r) => { const b = board.get(c, r); return b && !b.level && b.type === type; };
-    let s = -p.row * 1.5 + col * 0.1;
+    let s = -p.row * 1.5 + col * (this.game.typeById[type].range > 5 ? 0.03 : 0.2);
     if (same(col, p.row - 1)) s += 6;
     for (const d of [-1, 1]) if (same(col + d, p.row)) s += 6;
     if (this.combo > 3) s += this.fiveSetup(type, col, p.row, same);

@@ -8,6 +8,7 @@ var Renderer = (() => {
   const BASE = 1.9;  // 基地占的宽度（格）
   const MERGE = '#ff9a3c'; // “能合成”的提示色，和队列里的“可合成”标记一致
   const SHIELD = '#8df1ff';
+  const FOE_SHIELD = '#ffcf5a'; // 敌人的护膜，和我方护盾分开
   const MAX_FX = 360;      // 同时存在的特效上限
   const BACK_FPS = 20;     // 背景只有缓慢的雾和微光，不必每帧重画
   const FONT = 'system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
@@ -35,7 +36,7 @@ var Renderer = (() => {
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
       this.flinches = new WeakMap(); // 敌人 → 上次白闪的时刻
-      this.cutAt = -1;   // 上次画飞锯火花的时刻
+      this.cutAt = -1;   // 上次画无人机火花的时刻
       this.hints = { key: '', at: -1, cols: [] };
     }
 
@@ -96,20 +97,11 @@ var Renderer = (() => {
       };
       const flash = (x, y, size, color, life = 0.25) => add(life, { kind: 'flash', x, y, size, color });
       const ring = (x, y, range, color, life, o, delay) => add(life, { kind: 'wave', x, y, range, color, ...o }, delay);
-      const beams = new Map(); // 几道光束打同一个目标时错开一点，看得出有几道
+      const crowded = (kind, n) => this.fx.filter((f) => f.kind === kind).length >= n; // 同类太多就省着画
       for (const e of events) {
         const color = e.color || this._foeColor(e.kind);
         switch (e.type) {
-          case 'laser':
-            {
-              const key = `${e.x},${e.y},${e.tx}`;
-              const n = beams.get(key) || 0;
-              beams.set(key, n + 1);
-              const off = Math.ceil(n / 2) * (n % 2 ? 0.17 : -0.17);
-              add(0.16, { ...e, ty: e.ty + off, y: e.y + off * 0.6, kind: 'beam', width: n ? 0.7 : 1 });
-              if (!n) flash(e.tx, e.ty, 0.7, e.color, 0.16);
-            }
-            break;
+          case 'laser': flash(e.x, e.y, 1.3, e.color, 0.2); break; // 光束本身在 _beams 里逐帧画
           case 'intercept':
             add(0.14, { ...e, kind: 'beam', width: 0.5 });
             flash(e.tx, e.ty, 1.2, '#ffffff', 0.18);
@@ -117,7 +109,7 @@ var Renderer = (() => {
             burst(e.tx, e.ty, e.color, 5, 3.5);
             break;
           case 'cut':
-            if (this.clock - this.cutAt < 0.05) break; // 飞锯一多，火花只挑着画
+            if (this.clock - this.cutAt < 0.05) break; // 无人机一多，火花只挑着画
             this.cutAt = this.clock;
             burst(e.x, e.y, '#ffe6b0', 3, 4, 8);
             break;
@@ -132,12 +124,46 @@ var Renderer = (() => {
             ring(e.col + 0.5, e.row + 0.5, 0.95, SHIELD, 0.3);
             burst(e.col + 0.5, e.row + 0.5, SHIELD, 11, 4.5, 6);
             break;
-          case 'pulse': add(0.45, { ...e, kind: 'wave' }); break;
-          case 'heal': add(0.5, { ...e, kind: 'mend' }); break;
+          case 'rail': {
+            // 打到场地边或地面为止
+            const { cols } = this.cfg.grid;
+            const cutX = e.tx > cols + 0.5 ? (cols + 0.5 - e.x) / (e.tx - e.x) : 1;
+            const cutY = e.ty < 0 ? e.y / (e.y - e.ty) : 1;
+            const k = Math.min(1, cutX, cutY);
+            const [tx, ty] = [e.x + (e.tx - e.x) * k, e.y + (e.ty - e.y) * k];
+            add(0.6, { kind: 'rail', x: e.x, y: e.y, tx, ty, color: e.color });
+            flash(e.x, e.y, 2, e.color, 0.22);
+            if (cutY === k && k < 1) { flash(tx, ty, 1.4, e.color, 0.3); add(0.35, { kind: 'dust', x: tx, y: 0 }); }
+            break;
+          }
+          case 'splash':
+            flash(e.x, e.y, e.range * (crowded('wave', 8) ? 0.9 : 1.4), e.color, 0.2);
+            if (!crowded('wave', 14)) ring(e.x, e.y, e.range, e.color, 0.26, { thin: true });
+            break;
+          case 'emp':
+            ring(e.x, e.y, e.range, e.color, 0.5, { thin: true, faint: true });
+            flash(e.x, e.y, 1.8, e.color, 0.3);
+            for (const q of e.targets) {
+              if (crowded('arc', 18)) break;
+              add(0.34, { kind: 'arc', x: e.x, y: e.y, tx: q.x, ty: q.y, color: e.color, seed: Math.random() * 99 });
+              flash(q.x, q.y, 0.6, e.color, 0.22);
+            }
+            break;
+          case 'foeShield': ring(e.x, e.y, e.range, FOE_SHIELD, 0.55, { thin: true }); flash(e.x, e.y, 1.8, FOE_SHIELD, 0.35); break;
+          case 'foeShieldBreak':
+            ring(e.x, e.y, e.radius * 2, FOE_SHIELD, 0.24);
+            if (!crowded('shard', 30)) {
+              for (let i = 0; i < (calm ? 3 : 7); i++) {
+                const a = (i / 7) * TAU + Math.random() * 1.4;
+                const r = e.radius * 1.2;
+                add(0.4 + Math.random() * 0.2, { kind: 'shard', x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r, vx: Math.cos(a) * 2.6, vy: Math.sin(a) * 2.6 + 1, size: e.radius * (0.35 + Math.random() * 0.3), spin: a * 9, color: FOE_SHIELD });
+              }
+            }
+            break;
+          case 'heal': add(0.55, { ...e, kind: 'mend' }); flash(e.tx, e.ty, 1.3, e.color, 0.35); break;
           case 'hit':
-            flash(e.x, e.y, e.heavy ? 1.7 : 0.9, color);
-            burst(e.x, e.y, color, e.heavy ? 9 : 5, e.heavy ? 5 : 3);
-            if (e.heavy) ring(e.x, e.y, 0.7, '#ffffff', 0.22);
+            flash(e.x, e.y, 0.9, color);
+            burst(e.x, e.y, color, 5, 3);
             break;
           case 'kill': add(0.6, { kind: 'death', foe: e.kind, x: e.x, y: e.y, seed: Math.random() }); break;
           case 'foeHit':
@@ -269,6 +295,7 @@ var Renderer = (() => {
         lastStandReady: game.settings.rescue && !game.lastStandUsed, lastStandRatio,
       });
 
+      if (view.type) this._reach(game, view);
       if (view.aim) this._aim(game, view);
       game.board.forEach((b, col, row) => this._block(b, col, row));
       for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y);
@@ -290,7 +317,8 @@ var Renderer = (() => {
       for (const sh of game.foeShots) {
         Foes.drawShot(ctx, sh.kind, this.X(sh.x), this.Y(sh.y), s, Math.atan2(sh.y - sh.ty, sh.tx - sh.x), this.clock);
       }
-      for (const d of game.drones) Arms.drone(ctx, this.X(d.x), this.Y(d.y), s, d.color, this.clock, !!d.target);
+      for (const d of game.drones) this._drone(d);
+      this._beams(game.beams);
       this._shots(game);
       this._effects(dt);
       ctx.restore();
@@ -384,6 +412,42 @@ var Renderer = (() => {
       ctx.drawImage(this._sprite(view.type, level), cx - size / 2, cy - size / 2, size, size);
       if (p.merge && p.tier.shield) Tiles.drawShield(ctx, cx, cy, s, { type: view.type, level }, 1);
       ctx.globalAlpha = 1;
+    }
+
+    /** 射程：瞄准时画落下（或合成）之后的，挪动时画选中那块现在的。没激活的不画 */
+    _reach(game, view) {
+      let at = view.picked && game.board.find(view.picked);
+      let { level } = view;
+      if (view.aim) {
+        at = game.board.preview(view.aim.col, view.type, level);
+        if (at && at.merge) level += at.tier.up;
+      }
+      const { attack, color } = this.types[view.type];
+      if (!at || !level || attack === 'wall') return;
+      const { ctx, s } = this;
+      const { cols, rows } = this.cfg.grid;
+      const { range } = game._statsOf({ type: view.type, level });
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(this.X(0), this.Y(rows), cols * s, rows * s);
+      ctx.clip();
+      ctx.fillStyle = ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, s * 0.035);
+      ctx.setLineDash([s * 0.22, s * 0.16]);
+      ctx.beginPath();
+      if (attack === 'mine') {
+        // 雷只布在墙外的地上
+        const wall = Math.max(game._wallFrom(cols - 1), view.aim ? at.col : -1) + 1;
+        const end = Math.min(cols, at.col + 0.5 + range);
+        if (end > wall) ctx.rect(this.X(wall), this.Y(0.3), (end - wall) * s, s * 0.3 - 1);
+      } else {
+        ctx.arc(this.X(at.col + 0.5), this.Y(at.row + 0.5), range * s, 0, TAU);
+      }
+      ctx.globalAlpha = attack === 'mine' ? 0.16 : 0.055;
+      ctx.fill();
+      ctx.globalAlpha = 0.5;
+      ctx.stroke();
+      ctx.restore();
     }
 
     /** 瞄准时写明这一下是几合一、多得什么。最后画，不会被方块和波次标题挡住 */
@@ -480,7 +544,7 @@ var Renderer = (() => {
       ctx.globalAlpha = 1;
     }
 
-    /** 受击白闪：连续挨打（飞锯贴着切、燃烧）时隔一阵才闪一下，免得一直是白的 */
+    /** 受击白闪：连续挨打（激光照着、无人机贴着切）时隔一阵才闪一下，免得一直是白的 */
     _flinch(e) {
       const f = this.flinches.get(e) || { hurt: 0, at: -9 };
       if (e.hurt > f.hurt && this.clock - f.at > 0.4) f.at = this.clock;
@@ -494,12 +558,89 @@ var Renderer = (() => {
       const x = this.X(e.x);
       const y = this.Y(e.y);
       const r = e.radius * s;
+      const lit = game.beams.some((b) => b.tx === e.x && b.ty === e.y); // 被激光照着的已经有火花，不再闪白
       Foes.draw(ctx, e.kind, x, y, r, {
-        t: this.foeClock, seed: e.seed, biting: e.biting, hurt: this._flinch(e),
+        t: this.foeClock, seed: e.seed, biting: e.biting, hurt: !lit && this._flinch(e),
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
       });
-      if (e.burn > 0) Arms.fire(ctx, x, y + r * 0.5, r, this.clock, e.seed, e.burn);
-      if (e.hp < e.maxHp) this._bar(x, y - r * 1.35 - s * 0.08, s * 0.55, e.hp / e.maxHp, '#ff5a4a');
+      if (e.shield > 0) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);
+      if (e.stun > 0) Foes.drawStun(ctx, x, y, r, this.clock, e.seed);
+      const top = y - r * 1.35 - s * 0.08;
+      if (e.hp < e.maxHp) this._bar(x, top, s * 0.55, e.hp / e.maxHp, '#ff5a4a');
+      if (e.shield > 0 && (e.hp < e.maxHp || e.shield < e.maxShield)) this._bar(x, top - s * 0.1, s * 0.55, e.shield / e.maxShield, FOE_SHIELD);
+    }
+
+    /** 逻辑里无人机是贴到敌人正中的；画的时候让它悬在上方来回摆，切割头对着敌人 */
+    _drone(d) {
+      const t = this.clock;
+      let { x, y } = d;
+      let a = Math.PI / 3; // 闲着时切割头垂向右下
+      let busy = false;
+      if (d.target) {
+        const e = d.target;
+        const near = Math.min(1, Math.max(0, (1.1 - Math.hypot(e.x - x, e.y - y)) / 0.8));
+        const side = Math.PI / 2 + Math.sin(t * 2.3 + d.owner + d.slot * 2.1) * 1.15;
+        const gap = e.radius + 0.34;
+        x += Math.cos(side) * gap * near;
+        y += Math.sin(side) * gap * near;
+        a = Math.atan2(y - e.y, e.x - x);
+        busy = near > 0.6;
+      }
+      Arms.drone(this.ctx, this.X(x), this.Y(y), this.s, d.color, t + d.slot, busy, a);
+    }
+
+    /** 激光照着的时候一直在。同一块的几道光照同一个目标时错开，看得出有几道 */
+    _beams(beams) {
+      if (!beams.length) return;
+      const { ctx, s } = this;
+      const same = new Map();
+      const hits = new Map(); // 每个目标只点一次光，照的人再多也不糊
+      const byLevel = new Map();
+      for (const b of beams) {
+        const end = `${b.tx},${b.ty}`;
+        const key = `${b.x},${b.y},${end}`;
+        const n = same.get(key) || 0;
+        same.set(key, n + 1);
+        const off = Math.ceil(n / 2) * (n % 2 ? 0.15 : -0.15);
+        if (!byLevel.has(b.level)) byLevel.set(b.level, []);
+        byLevel.get(b.level).push([this.X(b.x), this.Y(b.y + off * 0.5), this.X(b.tx), this.Y(b.ty + off)]);
+        hits.set(end, b);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      const { color } = beams[0];
+      const beat = calm ? 1 : 1 + 0.14 * Math.sin(this.clock * 38);
+      for (const [level, lines] of byLevel) {
+        ctx.beginPath();
+        for (const [x, y, tx, ty] of lines) { ctx.moveTo(x, y); ctx.lineTo(tx, ty); }
+        const w = s * (0.8 + 0.14 * level) * beat;
+        for (const [k, c, a] of [[0.2, color, 0.18], [0.08, color, 0.8], [0.028, '#ffffff', 0.9]]) {
+          ctx.globalAlpha = a;
+          ctx.strokeStyle = c;
+          ctx.lineWidth = Math.max(0.8, w * k);
+          ctx.stroke();
+        }
+      }
+      // 命中处灼出的火花
+      const tick = calm ? 0 : Math.floor(this.clock / 0.05);
+      ctx.beginPath();
+      let i = tick % 97;
+      for (const b of hits.values()) {
+        this._glow(color, b.tx, b.ty, 0.42 * beat, 0.5);
+        for (let n = 0; n < 3; n++) {
+          const a = ((i++ * 2.399) % 1.7) * (n % 2 ? 1 : -1) + Math.atan2(this.Y(b.y) - this.Y(b.ty), this.X(b.x) - this.X(b.tx));
+          const d = s * (0.18 + ((i * 0.618) % 1) * 0.2);
+          const [x, y] = [this.X(b.tx), this.Y(b.ty)];
+          ctx.moveTo(x + Math.cos(a) * s * 0.08, y + Math.sin(a) * s * 0.08);
+          ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+        }
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#ffd9c8';
+      ctx.lineWidth = Math.max(0.8, s * 0.03);
+      ctx.stroke();
+      ctx.restore();
     }
 
     _shots(game) {
@@ -509,7 +650,7 @@ var Renderer = (() => {
       for (const sh of game.shots) {
         const { attack } = sh.from;
         Arms.shot(ctx, attack, this.X(sh.x), this.Y(sh.y), sh.dx, -sh.dy, s, sh.color);
-if (attack !== 'lance' && attack !== 'guard') this._glow(sh.color, sh.x, sh.y, attack === 'burn' ? 0.65 : 0.4, 0.5); // 光团小而淡，别把弹体冲白
+        if (attack !== 'guard') this._glow(sh.color, sh.x, sh.y, attack === 'plasma' ? 0.95 + 0.12 * Math.sin(this.clock * 30) : 0.4, 0.5); // 光团小而淡，别把弹体冲白
       }
       ctx.restore();
     }
@@ -545,9 +686,22 @@ if (attack !== 'lance' && attack !== 'guard') this._glow(sh.color, sh.x, sh.y, a
             ctx.globalAlpha = shown * 0.12;
             ctx.beginPath(); ctx.arc(x, y, r, from, TAU); ctx.fill();
           }
-          ctx.globalAlpha = shown * (f.thin ? 0.55 : 0.9);
+          ctx.globalAlpha = shown * (f.faint ? 0.2 : f.thin ? 0.55 : 0.9);
           ctx.lineWidth = s * (f.thin ? 0.06 : 0.12) * shown + 1;
           ctx.beginPath(); ctx.arc(x, y, r, from, TAU); ctx.stroke();
+        } else if (f.kind === 'rail') {
+          this._rail(f, k);
+        } else if (f.kind === 'arc') {
+          this._arc(f, fade);
+        } else if (f.kind === 'shard') {
+          const px = this.X(f.x + f.vx * f.age);
+          const py = this.Y(f.y + f.vy * f.age - 4 * f.age * f.age);
+          const r = f.size * s;
+          const a = f.spin + f.age * 9;
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          for (const [da, d] of [[0, 1], [2.2, 0.7], [3.7, 0.9]]) ctx.lineTo(px + Math.cos(a + da) * r * d, py + Math.sin(a + da) * r * d);
+          ctx.fill();
         } else if (f.kind === 'pillar') {
           // 五合一：一道光从落点冲到场地顶上，越往上越淡
           const top = this.Y(this.cfg.grid.rows);
@@ -561,12 +715,24 @@ if (attack !== 'lance' && attack !== 'guard') this._glow(sh.color, sh.x, sh.y, a
             ctx.fillRect(x - wide / 2, top, wide, y - top);
           }
         } else if (f.kind === 'mend') {
-          // 几个小十字从方块周围升起
+          // 一道光从维修块流向被修的那块，那边升起几个小十字
+          const [tx, ty] = [this.X(f.tx), this.Y(f.ty)];
+          ctx.strokeStyle = f.color;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty);
+          ctx.globalAlpha = fade * 0.4;
+          ctx.lineWidth = s * 0.16;
+          ctx.stroke();
+          ctx.globalAlpha = fade;
+          ctx.lineWidth = s * 0.06;
+          ctx.setLineDash([s * 0.18, s * 0.14]);
+          ctx.lineDashOffset = -f.age * s * 4;
+          ctx.stroke();
+          ctx.setLineDash([]);
           ctx.fillStyle = f.color;
-          for (let i = 0; i < 4; i++) {
-            const px = x + (i - 1.5) * s * 0.55;
-            const py = y + s * (0.5 - k * 0.9) - (i % 2) * s * 0.35;
-            const a = s * 0.13;
+          for (let i = 0; i < 3; i++) {
+            const px = tx + (i - 1) * s * 0.3;
+            const py = ty + s * (0.2 - k * 0.7) - (i % 2) * s * 0.2;
+            const a = s * 0.1;
             ctx.fillRect(px - a, py - a / 3, a * 2, a * 0.66);
             ctx.fillRect(px - a / 3, py - a, a * 0.66, a * 2);
           }
@@ -603,6 +769,66 @@ if (attack !== 'lance' && attack !== 'guard') this._glow(sh.color, sh.x, sh.y, a
       }
       ctx.restore();
       this.fx = this.fx.filter((f) => f.age < f.life);
+    }
+
+    /** 高斯：先是一道粗亮的光束，随后沿途留下一圈圈磁轨纹 */
+    _rail(f, k) {
+      const { ctx, s } = this;
+      const [x, y, tx, ty] = [this.X(f.x), this.Y(f.y), this.X(f.tx), this.Y(f.ty)];
+      const len = Math.hypot(tx - x, ty - y) || 1;
+      const beam = Math.max(0, 1 - k / 0.42);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.atan2(ty - y, tx - x));
+      for (const [w, c, a] of [[0.85, f.color, 0.22], [0.4, f.color, 0.8], [0.17, '#ffffff', 1]]) {
+        const h = s * w * (0.3 + 0.7 * beam);
+        ctx.globalAlpha = beam * a;
+        ctx.fillStyle = c;
+        ctx.beginPath(); // 梭形，尽头收尖
+        ctx.moveTo(0, -h * 0.35); ctx.lineTo(s * 0.5, -h / 2); ctx.lineTo(len * 0.86, -h / 2); ctx.lineTo(len, 0);
+        ctx.lineTo(len * 0.86, h / 2); ctx.lineTo(s * 0.5, h / 2); ctx.lineTo(0, h * 0.35);
+        ctx.fill();
+      }
+      ctx.globalAlpha = Math.min(1, (1 - k) * 1.3) * 0.75;
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = s * 0.045 * (1 - k) + 0.6;
+      ctx.beginPath();
+      const r = s * (0.16 + 0.16 * k);
+      for (let d = s * 0.7; d < len - s * 0.2; d += s * 0.62) { ctx.moveTo(d + r * 0.4, 0); ctx.ellipse(d, 0, r * 0.4, r, 0, 0, TAU); }
+      ctx.moveTo(0, 0); ctx.lineTo(len, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /** 电弧：折线每隔一小会儿换一次走向 */
+    _arc(f, fade) {
+      const { ctx, s } = this;
+      const [x, y, tx, ty] = [this.X(f.x), this.Y(f.y), this.X(f.tx), this.Y(f.ty)];
+      const len = Math.hypot(tx - x, ty - y) || 1;
+      const [ux, uy] = [(tx - x) / len, (ty - y) / len];
+      const n = Math.max(3, Math.round(len / (s * 0.42)));
+      const jig = f.seed + (calm ? 0 : Math.floor(f.age / 0.06));
+      const noise = (i) => { const v = Math.sin((i + 1) * 127.1 + jig * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let i = 1; i < n; i++) {
+        const off = noise(i) * s * 0.24;
+        const [px, py] = [x + ((tx - x) * i) / n - uy * off, y + ((ty - y) * i) / n + ux * off];
+        ctx.lineTo(px, py);
+        if (noise(i + 50) > 0.45) { // 岔出去的小枝
+          const b = noise(i + 90) * s * 0.42;
+          ctx.lineTo(px - uy * b + ux * s * 0.2, py + ux * b + uy * s * 0.2);
+          ctx.moveTo(px, py);
+        }
+      }
+      ctx.lineTo(tx, ty);
+      for (const [w, c, a] of [[0.2, f.color, 0.3], [0.09, f.color, 0.9], [0.035, '#ffffff', 1]]) {
+        ctx.globalAlpha = Math.min(1, fade * 1.6) * a;
+        ctx.strokeStyle = c;
+        ctx.lineWidth = Math.max(0.8, s * w);
+        ctx.stroke();
+      }
     }
 
     _text(text, x, y, size, color) {

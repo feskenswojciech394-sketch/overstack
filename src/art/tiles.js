@@ -222,8 +222,8 @@ var Tiles = (() => {
         ctx.lineWidth = 0.03;
         ctx.stroke();
       },
-      /** 深槽加几何核心。shape(r) 返回大小为 r 的轮廓，round 是圆角占 r 的比例 */
-      core(shape, round = 0, { lip = k.casing, socket = SOCKET, reach = REACH } = {}) {
+      /** 深槽加几何核心。shape(r) 返回大小为 r 的轮廓，round 是圆角占 r 的比例，spill 是漏到外壳上的光的强弱 */
+      core(shape, round = 0, { lip = k.casing, socket = SOCKET, reach = REACH, spill = 1 } = {}) {
         const color = on ? type.color : mix(asleep(type.color), '#0b0f16', 0.62);
         const rim = 0.045;
         slab(ctx, px, inset(shape(socket), -rim), round * socket + (round ? rim : 0), lit(lip, -0.2), { line: 0.012, lift: 0.9 });
@@ -235,7 +235,7 @@ var Tiles = (() => {
           slab(ctx, px, shape(r * 0.6), round * r * 0.6, lit(color, 0.16), { line: 0.001, lift: 0.5 });
           return;
         }
-        glow(ctx, px, level, color, hole, round * socket, socket, r);
+        glow(ctx, level, color, hole, round * socket, socket, r, spill);
         const deep = mix(color, '#12041c', 0.3);
         const steps = [[1, deep], [0.84, color], [0.56, mix(color, '#ffffff', 0.26)]];
         if (level > 1) steps.push([0.34, mix(color, '#ffffff', 0.5)]);
@@ -260,7 +260,7 @@ var Tiles = (() => {
   }
 
   /** 核心的光先照亮槽壁，再漏一点到外壳上（只落在已经画了东西的地方） */
-  function glow(ctx, px, level, color, hole, round, socket, r) {
+  function glow(ctx, level, color, hole, round, socket, r, strength) {
     ctx.save();
     path(ctx, hole, round);
     ctx.clip();
@@ -273,7 +273,7 @@ var Tiles = (() => {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
     const spill = ctx.createRadialGradient(0, 0, 0.18, 0, 0, 0.52 + level * 0.03);
-    spill.addColorStop(0, alpha(color, 0.06 + level * 0.02));
+    spill.addColorStop(0, alpha(color, (0.06 + level * 0.02) * strength));
     spill.addColorStop(1, alpha(color, 0));
     ctx.fillStyle = spill;
     ctx.fillRect(-0.6, -0.6, 1.2, 1.2);
@@ -282,7 +282,7 @@ var Tiles = (() => {
 
   let BLOCKS = {};
   function draw(ctx, type, level, px) {
-    const paint = BLOCKS[type.icon] || BLOCKS.nail;
+    const paint = BLOCKS[type.id] || BLOCKS.laser;
     if (paint) paint(toolbox(ctx, type, level, px));
   }
 
@@ -295,7 +295,7 @@ var Tiles = (() => {
   };
 
   function typeOf(id) {
-    return CONFIG.blocks.find((b) => b.id === id) || { id: String(id), icon: 'nail', color: '#9aa7b4' };
+    return CONFIG.blocks.find((b) => b.id === id) || { id: String(id), color: '#9aa7b4' };
   }
 
   function render(typeId, level, px) {
@@ -522,7 +522,7 @@ var Tiles = (() => {
 
   return {
     make,
-    /** 登记画法：{ 图标名: (工具箱) => 画 } */
+    /** 登记画法：{ 方块 id: (工具箱) => 画 } */
     blocks(list) { BLOCKS = { ...BLOCKS, ...list }; cache = new Map(); },
     clear() { cache = new Map(); },
 

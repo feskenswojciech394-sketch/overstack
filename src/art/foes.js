@@ -26,7 +26,7 @@ var Foes = (function build(isWorker) {
   const WHITE = [255, 255, 255];
   const DEFAULT_COLOR = {
     ground: '#8f7bff', runner: '#ff8a3d', splitter: '#4fb4ff', spitter: '#b6f03c',
-    brute: '#ff5a3c', jelly: '#ff5fc8', bomber: '#ff4470',
+    brute: '#ff5a3c', jelly: '#ff5fc8', bomber: '#ff4470', warden: '#ffcf5a',
   };
   const PALETTE = {}; // 后台线程里没有 CONFIG，颜色由主线程发来
   function colorOf(kind) {
@@ -811,6 +811,128 @@ var Foes = (function build(isWorker) {
       wing(1, 0.1, by - 0.16, 0.92, 0.12);
     },
 
+    // 结膜母体：细瘦的爬行身子，背上撑开一面发光的膜扇，长须往四周探
+    warden(S, g, bloom, p, bite) {
+      const M = mats('warden');
+      const c = M.c, pale = mix(c, WHITE, 0.55), deep = mix(c, [196, 70, 20], 0.62);
+      M.body ||= material({ shadow: [8, 10, 26], mid: [58, 70, 104], light: [214, 226, 244], spec: 0.9, gloss: 34, rim: mix(c, WHITE, 0.25), rimPower: 1.1, ridge: 22, blend: 0.02, iris: [150, 70, 40] });
+      M.leg ||= material({ ...M.body, ridge: 0, mid: [48, 58, 92], blend: 0.04, bump: 0.15 });
+      M.rib ||= material({ shadow: mix(deep, INK, 0.55), mid: mix(c, deep, 0.45), light: mix(c, WHITE, 0.6), spec: 0.8, gloss: 30, rim: pale, rimPower: 1, blend: 0.03, bump: 0.1, glow: c, glowAt: () => 0.22 });
+      M.sac ||= material({ shadow: mix(deep, INK, 0.3), mid: mix(c, deep, 0.35), light: mix(c, WHITE, 0.6), spec: 1.1, gloss: 44, glow: mix(c, [255, 150, 40], 0.45), glowAt: (u, v, n, nz) => 0.2 + nz * 0.32 + (n > 0.62 ? 0.25 : 0), blend: 0.08, heat: 0.45 });
+      M.eye ||= material({ glow: [255, 236, 170], glowFlat: true, blend: 0, bump: 0 });
+      const lunge = bite ? sin(PI * smooth(p)) ** 2 : 0;
+      const sway = bite ? 0.04 * wave(p) : 0.03 * wave(p * 2), bob = bite ? 0.05 * lunge : 0.025 * wave(p * 4);
+
+      // 膜扇：七根骨撑开半圆，攻击时整面往前压
+      const ox = 0.2, oy = 0.12 + bob, N = 7;
+      const ribs = Array.from({ length: N }, (_, i) => {
+        const q = i / (N - 1) - 0.5;
+        const a = -PI / 2 - 0.02 + q * (2.62 + 0.14 * wave(p - 0.1)) + 0.05 * wave(p - abs(q) * 0.5) - 0.2 * lunge + sway;
+        const len = (1.54 - 0.8 * q * q) * (1 + 0.025 * wave(p - 0.2 - i * 0.09));
+        const at = (k, off) => [ox + cos(a + off) * len * k, oy + sin(a + off) * len * k];
+        const curl = q * 0.34;
+        return [[ox, oy], at(0.36, -curl * 0.5), at(0.7, -curl * 0.2), at(1, curl * 0.5)];
+      });
+      const along = (rib, k) => {
+        const x = k * 3, i = min(2, floor(x));
+        return [lerp(rib[i][0], rib[i + 1][0], x - i), lerp(rib[i][1], rib[i + 1][1], x - i)];
+      };
+      const outline = () => {
+        g.beginPath();
+        g.moveTo(ox, oy);
+        g.quadraticCurveTo(...ribs[0][1], ...ribs[0][2]);
+        g.lineTo(...ribs[0][3]);
+        for (let i = 1; i < N; i++) {
+          const a = ribs[i - 1][3], b = ribs[i][3];
+          g.quadraticCurveTo(lerp((a[0] + b[0]) / 2, ox, 0.3), lerp((a[1] + b[1]) / 2, oy, 0.3), ...b);
+        }
+        g.lineTo(...ribs[N - 1][2]);
+        g.quadraticCurveTo(...ribs[N - 1][1], ox, oy);
+        g.closePath();
+      };
+      outline();
+      const film = g.createRadialGradient(ox, oy, 0.1, ox, oy, 1.55);
+      film.addColorStop(0, css(pale, 0.9));
+      film.addColorStop(0.3, css(c, 0.62));
+      film.addColorStop(0.68, css(deep, 0.5));
+      film.addColorStop(1, css(mix(c, deep, 0.25), 0.72));
+      g.fillStyle = film;
+      g.fill();
+      g.save();
+      g.clip();
+      // 膜上的泡孔：像一层没长匀的胞衣
+      for (let i = 0; i < 30; i++) {
+        const j = i % (N - 1), k = 0.34 + 0.62 * rand(11, i), m = 0.25 + 0.5 * rand(12, i);
+        const A = along(ribs[j], k), B = along(ribs[j + 1], k), x = lerp(A[0], B[0], m), y = lerp(A[1], B[1], m), s = 0.035 + 0.075 * rand(13, i) * k;
+        g.beginPath(); g.ellipse(x, y, s, s * 1.35, atan2(y - oy, x - ox) + PI / 2, 0, TAU);
+        g.fillStyle = css(mix(c, WHITE, 0.3), 0.2); g.fill();
+        g.lineWidth = 0.014; g.strokeStyle = css(pale, 0.55); g.stroke();
+      }
+      for (let j = 0; j < N - 1; j++) {
+        for (const k of [0.5, 0.68, 0.86]) {
+          const A = along(ribs[j], k), B = along(ribs[j + 1], k - 0.05);
+          line(g, [A, [lerp(lerp(A[0], B[0], 0.5), ox, 0.1), lerp(lerp(A[1], B[1], 0.5), oy, 0.1)], B], 0.014, css(pale, 0.4));
+        }
+      }
+      // 一圈圈亮光从根部往外推：它在给同伴送膜
+      for (const o of [0, 0.5]) {
+        const q = frac(p * (bite ? 1 : 2) + o), R = 0.3 + q * 1.3;
+        g.beginPath(); g.arc(ox, oy, R, 0, TAU);
+        g.lineWidth = 0.13; g.strokeStyle = css(pale, 0.42 * sin(PI * q)); g.stroke();
+      }
+      g.restore();
+      outline();
+      g.lineWidth = 0.04; g.strokeStyle = css(pale, 0.85); g.lineJoin = 'round'; g.stroke();
+      ribs.forEach((rib, i) => {
+        S.tube(rib.map(([x, y]) => [x, y, -0.3]), 0.055, 0.018, M.rib);
+        const [x, y] = rib[3], big = 0.075 + 0.02 * wave(p * 2 - 0.3 - abs(i - 3) * 0.12);
+        S.e(x, y, -0.2, big, big, big, 0, M.sac);
+        halo(bloom, x, y, 0.2, c, 0.55);
+      });
+      halo(bloom, ox, oy - 0.4, 0.95, c, 0.4);
+      S.flush(g, bloom);
+
+      // 腿：三对细足
+      const feet = [[-0.42, -0.86], [0.1, 0.16], [0.6, 1.06]];
+      for (const s of [-1, 1]) {
+        feet.forEach(([hx, fx], i) => {
+          const [dx, up] = bite ? [(i - 1) * 0.08, 0] : step(p * 2 + i * 0.34 + (s > 0 ? 0.5 : 0), 0.28, 0.2);
+          limb(S, { hip: [hx, 0.46 + bob], foot: [fx + dx + s * 0.06, 0.98 - up - (s < 0 ? 0.08 : 0)], z: s * 0.36, a: 0.5, b: 0.7, r: 0.075, dir: i < 1 ? 1 : -1, mat: M.leg, tip: M.claw });
+        });
+      }
+      // 身子：低伏的一串节，背上托着发光的膜囊
+      for (let i = 0; i < 5; i++) {
+        const x = 0.86 - i * 0.3, h = 0.2 + 0.09 * sin(PI * (i + 0.6) / 5);
+        S.p(x, 0.46 + bob + 0.015 * wave(p * 2 - i * 0.12), 0.05 + i * 0.05, 0.25, h, 0.26, -0.06, M.body, { n: 2.5, tilt: 0.07 });
+      }
+      S.tube([[0.95, 0.46 + bob, 0], [1.24, 0.4 + 0.05 * wave(p - 0.2), 0], [1.5, 0.2 + 0.09 * wave(p - 0.35), 0]], 0.14, 0.012, M.leg);
+      S.e(ox, oy + 0.06, 0.16, 0.3, 0.24, 0.26, -0.1, M.sac);
+      S.e(ox - 0.26, oy + 0.16, 0.2, 0.15, 0.13, 0.16, 0, M.sac);
+      // 头：扁长，前伸，一排小眼
+      const hx = -0.62 - 0.3 * lunge, hy = 0.36 + bob + 0.12 * lunge;
+      S.tube([[-0.36, 0.44 + bob, 0.24], [hx + 0.1, hy + 0.02, 0.3]], 0.2, 0.17, M.leg);
+      S.p(hx - 0.1, hy, 0.32, 0.32, 0.18, 0.22, 0.12, M.body, { n: 2.3, taper: 0.35 });
+      for (let i = 0; i < 3; i++) S.e(hx - 0.24 + i * 0.13, hy - 0.05 - i * 0.012, 0.52, 0.04, 0.036, 0.04, 0, M.eye);
+      const gape = 0.05 + (bite ? 0.22 * abs(wave(p * 1.5)) : 0.03 * wave(p));
+      S.c(hx - 0.3, hy + 0.06, 0.36, 0.07, hx - 0.62, hy + 0.08 - gape * 0.4, 0.34, 0.012, M.claw);
+      S.c(hx - 0.24, hy + 0.13, 0.32, 0.07, hx - 0.52, hy + 0.2 + gape, 0.3, 0.012, M.claw);
+      S.flush(g, bloom);
+
+      // 长须：从头和膜囊往前、往后甩，须尖发亮
+      const feelers = [[hx - 0.12, hy - 0.12, -1.7, -0.22, 0.1], [hx - 0.02, hy - 0.14, -1.42, -0.74, 0.35], [ox + 0.24, oy + 0.06, 1.66, 0.66, 0.2], [ox + 0.16, oy + 0.02, 1.68, 0.1, 0.65]];
+      for (const [x0, y0, x1, y1, o] of feelers) {
+        const pts = [];
+        for (let i = 0; i <= 9; i++) {
+          const q = i / 9, arch = sin(PI * q) * 0.3;
+          pts.push([lerp(x0, x1, q) + 0.05 * q * wave(p - q * 0.5 + o), lerp(y0, y1, q) - arch + 0.12 * q * wave(p - q * 0.8 + o)]);
+        }
+        ribbon(g, pts, 0.07, 0.02, css(mix(c, deep, 0.3), 0.95));
+        line(g, pts, 0.016, css(pale, 0.7));
+        halo(g, ...pts[9], 0.11, c, 1, 0.8);
+        halo(bloom, ...pts[9], 0.18, c, 0.7);
+      }
+    },
+
     // 没有专门画法的种类：漂浮的几丁质孢核
     unknown(S, g, bloom, p, bite, kind) {
       const M = mats(kind);
@@ -993,6 +1115,7 @@ var Foes = (function build(isWorker) {
     brute: [[0.96, 28], [0.9, 24]],
     jelly: [[1.35, 40]],
     bomber: [[0.62, 24]],
+    warden: [[1.2, 30], [1, 24]],
     unknown: [[1.6, 24]],
   };
   const known = (kind) => (Object.hasOwn(DEFAULT_COLOR, kind) ? kind : 'unknown');
@@ -1104,7 +1227,7 @@ var Foes = (function build(isWorker) {
   }
 
   // ---------- 贴图缓存：超出预算就丢最久没用的 ----------
-  const BUDGET = 52e6;
+  const BUDGET = 60e6;
   const cache = new Map();
   let bytes = 0;
   function peek(key) {
@@ -1371,7 +1494,7 @@ var Foes = (function build(isWorker) {
     pieces.set(key, list);
     return list;
   }
-  const SHARDS = { ground: 11, brute: 13 }; // 碎成几块；没列出的种类用溶解
+  const SHARDS = { ground: 11, brute: 13, warden: 14 }; // 碎成几块；没列出的种类用溶解
   const EMBER = { runner: [255, 200, 90], splitter: [190, 236, 255], spitter: [226, 250, 150], jelly: [255, 236, 200], bomber: [255, 190, 130] };
   function eroded(kind, R, k) {
     const n = clamp(floor(k * 8), 0, 7), key = `diss|${kind}|${R}|${n}`;
@@ -1515,6 +1638,14 @@ var Foes = (function build(isWorker) {
       ctx.globalCompositeOperation = 'source-over';
       splash(ctx, x, y, r, k, seed, c, { count: 6, size: 0.26 });
     },
+    // 膜扇绷断：一圈亮膜弹开，碎片慢慢飘落
+    warden(ctx, x, y, r, k, seed, c) {
+      const e = 1 - (1 - k) ** 3;
+      flash(ctx, x, y - 0.3 * r, r * (1.3 + 1.2 * e), 1.1 - k * 2.6, c);
+      ring(ctx, x, y - 0.3 * r, r * (0.5 + 1.7 * e), r * (0.45 + 1.4 * e), r * 0.14 * (1 - k) + 0.4, css(mix(c, WHITE, 0.4)), (1 - k) * 0.9);
+      flyApart(ctx, 'warden', x, y, r, k, seed, { speed: 1, gravity: 1.2, spin: 2.6, up: 0.9 });
+      splash(ctx, x, y - 0.2 * r, r, k, seed, c, { count: 10, speed: 1.8, up: 0.9, gravity: 1.8, size: 0.26, floorY: y + r });
+    },
     unknown(ctx, x, y, r, k, seed, c, kind) {
       flash(ctx, x, y, r * (1.2 + k), 1 - k * 2, c);
       flyApart(ctx, kind, x, y, r, k, seed, { speed: 1.6, gravity: 1, spin: 3, up: 0.4 });
@@ -1580,11 +1711,111 @@ var Foes = (function build(isWorker) {
     ctx.restore();
   }
 
+  // ---------- 护膜和瘫痪 ----------
+  const FILM = [255, 207, 90];
+  /** 护膜剩余几成对应的破洞：[x, y, 大小]，越往后越破 */
+  const HOLES = [[0.5, -0.42, 0.2], [-0.62, 0.3, 0.17], [-0.3, -0.66, 0.24], [0.66, 0.36, 0.22], [0.02, 0.7, 0.2], [-0.74, -0.24, 0.2], [0.2, -0.78, 0.17], [0.8, -0.06, 0.18], [-0.34, 0.66, 0.19]];
+  const TORN = [0, 2, 5, 9];
+  const filmSprite = (stage, size) => sprite(`film${stage}`, size, (g) => {
+    const c = FILM, rose = [255, 120, 70], pale = mix(c, WHITE, 0.6), thin = [1, 0.85, 0.68, 0.55][stage];
+    const edge = (k) => {
+      g.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const a = i / 120 * TAU, q = k * (0.9 + 0.022 * sin(a * 3 + 1) + 0.016 * sin(a * 7));
+        g.lineTo(cos(a) * q, sin(a) * q);
+      }
+      g.closePath();
+    };
+    edge(1);
+    const f = g.createRadialGradient(-0.12, -0.16, 0.2, 0, 0, 0.92);
+    f.addColorStop(0, css(c, 0.05 * thin)); f.addColorStop(0.55, css(c, 0.14 * thin)); f.addColorStop(0.82, css(rose, 0.34 * thin)); f.addColorStop(1, css(c, 0.8 * thin));
+    g.fillStyle = f;
+    g.fill();
+    g.save();
+    g.clip();
+    // 贴着边缘的泡孔网，越往中间越淡
+    g.lineWidth = 0.018;
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.4, d = 0.5 + 0.36 * rand(21, i), s = 0.08 + 0.09 * rand(22, i);
+      g.beginPath(); g.ellipse(cos(a) * d, sin(a) * d, s * 1.3, s * 0.8, a + PI / 2, 0, TAU);
+      g.strokeStyle = css(pale, (0.12 + (d - 0.5) * 1.1) * thin); g.stroke();
+    }
+    // 斜着的反光带
+    g.lineCap = 'round';
+    for (const [R, w, a] of [[0.74, 0.1, 0.6], [0.6, 0.035, 0.45]]) {
+      g.beginPath(); g.arc(0, 0, R, PI * 1.06, PI * 1.42);
+      g.lineWidth = w; g.strokeStyle = css(WHITE, a * thin); g.stroke();
+    }
+    g.beginPath(); g.arc(0, 0, 0.76, PI * 0.1, PI * 0.36);
+    g.lineWidth = 0.05; g.strokeStyle = css(pale, 0.4 * thin); g.stroke();
+    g.restore();
+    edge(1);
+    g.lineWidth = 0.05; g.strokeStyle = css(mix(c, WHITE, 0.3), 0.95 * (0.5 + thin / 2)); g.stroke();
+    // 破洞：边缘卷起一圈亮边
+    HOLES.slice(0, TORN[stage]).forEach(([x, y, s], n) => {
+      const hole = (k) => {
+        g.beginPath();
+        for (let i = 0; i <= 14; i++) {
+          const a = i / 14 * TAU, q = s * k * (0.78 + 0.45 * rand(n + 31, i % 14));
+          g.lineTo(x + cos(a) * q, y + sin(a) * q * 0.85);
+        }
+        g.closePath();
+      };
+      g.globalCompositeOperation = 'destination-out';
+      hole(1); g.fillStyle = '#000'; g.fill();
+      g.globalCompositeOperation = 'source-atop';
+      hole(1.05); g.lineWidth = 0.07; g.strokeStyle = css(pale, 0.95); g.stroke();
+      g.globalCompositeOperation = 'source-over';
+    });
+  });
+  /** 敌人身上的护膜：琥珀色的薄膜泡，缓慢蠕动；ratio 是剩余比例，越低越稀薄、破洞越多 */
+  function drawShield(ctx, x, y, r, ratio, t = 0, seed = 0) {
+    if (ratio <= 0) return;
+    const stage = ratio > 0.75 ? 0 : ratio > 0.5 ? 1 : ratio > 0.25 ? 2 : 3;
+    const a = t * 1.9 + seed * TAU, sq = 0.035 * sin(a), w = r * 3.3 * (1 + sq), h = r * 2.9 * (1 - sq);
+    ctx.save();
+    ctx.translate(x, y - r * 0.04);
+    ctx.rotate(0.07 * sin(a * 0.6 + 1));
+    ctx.drawImage(filmSprite(stage, r * 3.3 * DPR), -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+
+  const ZAPS = 6;
+  const zapSprite = (n, size) => sprite(`zap${n}`, size, (g) => {
+    const c = [255, 96, 214];
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (let i = 0; i < 4; i++) {
+      // 沿身体表面爬的一小段折线，偶尔分叉
+      const a0 = (i / 4 + rand(n + 41, i) * 0.2) * TAU, span = 0.75 + rand(n + 42, i) * 0.7, R = 0.4 + 0.24 * rand(n + 43, i), pts = [];
+      for (let j = 0; j <= 7; j++) {
+        const a = a0 + span * j / 7, q = R + (rand(n * 9 + i + 44, j) - 0.5) * 0.34;
+        pts.push([cos(a) * q, sin(a) * q]);
+      }
+      const [bx, by] = pts[3 + (n + i) % 2], out = a0 + span / 2 + 0.4;
+      const fork = [[bx, by], [bx + cos(out) * 0.1, by + sin(out) * 0.1], [bx + cos(out - 0.5) * 0.2, by + sin(out - 0.5) * 0.2]];
+      for (const [w, col, al] of [[0.17, c, 0.28], [0.075, c, 0.85], [0.032, WHITE, 1]]) {
+        g.lineWidth = w; g.strokeStyle = css(col, al);
+        for (const s of [pts, fork]) { g.beginPath(); s.forEach(([px, py]) => g.lineTo(px, py)); g.stroke(); }
+      }
+    }
+  });
+  /** 瘫痪：几道电弧在身上乱跳 */
+  function drawStun(ctx, x, y, r, t = 0, seed = 0) {
+    const beat = floor(t * 13 + seed * 17), n = beat % ZAPS, size = r * 2.9, flip = floor(rand(3.1, beat % 97) * 4);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(flip & 1 ? -1 : 1, flip & 2 ? -1 : 1);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.7 + 0.3 * rand(7.7, beat % 89);
+    ctx.drawImage(zapSprite(n, size * DPR), -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
   // ---------- 图鉴 ----------
   // [相位, 缩放, 水平偏移, 垂直偏移]：各自挑一个最好看的瞬间，按身形居中
   const PORTRAIT = {
     ground: [0.1, 0.275, 0.02, -0.12], runner: [0.1, 0.265, -0.12, -0.42], splitter: [0.2, 0.34, 0.08, 0], spitter: [0.25, 0.285, 0.12, 0.05],
-    brute: [0.05, 0.315, 0, 0.16], jelly: [0.86, 0.29, -0.1, -0.1], bomber: [0.02, 0.3, -0.08, 0.1], unknown: [0, 0.4, 0, 0],
+    brute: [0.05, 0.315, 0, 0.16], jelly: [0.86, 0.29, -0.1, -0.1], bomber: [0.02, 0.3, -0.08, 0.1], warden: [0.1, 0.28, -0.04, 0.2], unknown: [0, 0.4, 0, 0],
   };
   function icon(canvas, kind) {
     const { width: w, height: h } = canvas, g = canvas.getContext('2d');
@@ -1596,6 +1827,6 @@ var Foes = (function build(isWorker) {
   }
 
   if (isWorker) return { bake, setColors: (c) => Object.assign(PALETTE, c) };
-  return { setScale, draw, drawDeath, drawShot, icon };
+  return { setScale, draw, drawDeath, drawShot, drawShield, drawStun, icon };
 })(false);
 if (typeof module !== 'undefined') module.exports = Foes;

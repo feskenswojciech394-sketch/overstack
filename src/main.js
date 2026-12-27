@@ -22,7 +22,50 @@
   const tint = (node, color) => { node.style.setProperty('--c', color); return node; };
 
   let settings = loadSettings();
-  let game = new Game(CONFIG, settings);
+
+  // ---------- 进度和编队 ----------
+
+  const STAGES = CONFIG.stages;
+  const MODULES = CONFIG.blocks.filter((t) => !t.special);
+  const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`overstack.${key}`)) ?? fallback; } catch { return fallback; } };
+  const write = (key, value) => { try { localStorage.setItem(`overstack.${key}`, JSON.stringify(value)); } catch { /* 存不了就只管这一次 */ } };
+
+  let cleared = Math.min(STAGES.length, Math.max(0, Math.floor(read('progress', 0)) || 0)); // 按顺序守住了几关
+  let stage = Math.min(cleared, STAGES.length - 1); // 出战页选中的关
+  let squad = read('loadout', CONFIG.loadout.initial);
+  const fresh = new Set(); // 刚得到、还没点过的模块
+  let best = read('stars', []);       // 每关拿过的最多星星
+  if (!Array.isArray(best)) best = [];
+  // 模块 id → 强化了几次。“全部解锁”另存一份，关掉后原来那份还在
+  const upgrades = { upgrades: tidy(read('upgrades', {})), upgradesAll: tidy(read('upgradesAll', {})) };
+  function tidy(saved) {
+    const ok = Object.entries(saved || {}).filter(([id, n]) => typeById[id] && n > 0);
+    return Object.fromEntries(ok.map(([id, n]) => [id, Math.min(CONFIG.upgrade.max, Math.floor(n))]));
+  }
+  const upgradeKey = () => (settings.all ? 'upgradesAll' : 'upgrades');
+  const boosts = () => upgrades[upgradeKey()];
+
+  const passed = () => (settings.all ? STAGES.length : cleared);
+  const isOpen = (i) => i <= passed();
+  const unlocked = (id) => Game.modules(CONFIG, passed()).includes(id);
+  const giver = (id) => STAGES.findIndex((s) => s.gives.includes(id)); // 到哪一关得到这个模块
+  /** 去掉没解锁的，不够最少种数就用默认编队补 */
+  function fixSquad() {
+    const { min, max, initial } = CONFIG.loadout;
+    const want = Array.isArray(squad) ? squad.filter(unlocked) : [];
+    for (const id of initial) if (want.length < min && !want.includes(id)) want.push(id);
+    squad = MODULES.map((t) => t.id).filter((id) => want.includes(id)).slice(0, max);
+    if (!isOpen(stage)) stage = Math.min(cleared, STAGES.length - 1);
+  }
+  const bestOf = (i) => Math.max(Number(best[i]) || 0, i < cleared ? 1 : 0);
+  const starsLeft = () => {
+    const total = settings.all ? STAGES.length * 3 : STAGES.reduce((n, _, i) => n + bestOf(i), 0);
+    return Math.max(0, total - Object.values(boosts()).reduce((a, b) => a + b, 0));
+  };
+  fixSquad();
+  const createGame = () => new Game(CONFIG, { ...settings, loadout: [...squad], stage, upgrades: { ...boosts() } });
+
+  let game = createGame();
   let running = false; // 主菜单、剧情、暂停、设置、结算时为 false
   let started = false; // false 时在主界面一侧，画布画标题背景
 
@@ -38,15 +81,15 @@
   function loadSettings() {
     try {
       const s = { ...CONFIG.defaults, ...JSON.parse(localStorage.getItem('overstack.settings') || '{}') };
-      return { music: s.music !== false, bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, typeCount: s.typeCount === 10 ? 10 : 4 };
-    } catch { return { ...CONFIG.defaults }; }
+      return { music: s.music !== false, bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, all: !!s.all };
+    } catch { return { ...CONFIG.defaults, all: false }; }
   }
   // 看过的内容只自动出现一次
   const seen = (key) => { try { return !!localStorage.getItem(`overstack.${key}`); } catch { return false; } };
-  const markSeen = (key) => { try { localStorage.setItem(`overstack.${key}`, '1'); } catch { /* 下次再放一遍 */ } };
+  const markSeen = (key) => write(key, 1);
   function describe(s) {
     const on = [s.bag && '抽牌发放', s.smash && '砸怪', s.stash && '暂存格'].filter(Boolean);
-    return `${s.typeCount} 种方块 · 救场${s.rescue ? '开' : '关'}${on.map((x) => ` · ${x}`).join('')}`;
+    return `${STAGES[s.stage].name} · 编队 ${s.loadout.length} 种 · 救场${s.rescue ? '开' : '关'}${on.map((x) => ` · ${x}`).join('')}`;
   }
 
   let settingsBack = null; // 从哪个界面进来的，取消时回去
@@ -59,7 +102,7 @@
     $('set-smash').checked = settings.smash;
     $('set-stash').checked = settings.stash;
     $('set-rescue').checked = settings.rescue;
-    $(`types-${settings.typeCount}`).checked = true;
+    $('set-all').checked = settings.all;
     $('settings-ok').textContent = '保存';
     $('settings-note').hidden = !(started && !game.over);
     $('settings').hidden = false;
@@ -71,18 +114,19 @@
   }
   $('settings').addEventListener('submit', (e) => {
     e.preventDefault();
-    const before = JSON.stringify({ ...settings, music: 0 });
+    const rules = () => JSON.stringify({ ...settings, music: 0, all: 0 }); // 只改音乐或解锁，不用重开
+    const before = rules();
     settings = {
       music: $('set-music').checked,
       bag: $('set-bag').checked, smash: $('set-smash').checked, stash: $('set-stash').checked,
       rescue: $('set-rescue').checked,
-      typeCount: $('types-10').checked ? 10 : 4,
+      all: $('set-all').checked,
     };
-    try { localStorage.setItem('overstack.settings', JSON.stringify(settings)); } catch { /* 存不了就只管这一次 */ }
+    write('settings', settings);
+    fixSquad();
     Sound.setMusic(settings.music);
-    const changed = JSON.stringify({ ...settings, music: 0 }) !== before; // 只改音乐不用重开
-    if (changed && started && !game.over) { $('settings').hidden = true; newGame(); return; }
-    if (!started) { game = new Game(CONFIG, settings); layout(); syncPanels(); }
+    if (rules() !== before && started && !game.over) { $('settings').hidden = true; newGame(); return; }
+    if (!started) { game = createGame(); layout(); syncPanels(); }
     closeSettings();
   });
   $('settings-cancel').onclick = closeSettings;
@@ -115,7 +159,7 @@
   let storyDone = null;
   function playStory(done) {
     storyDone = done;
-    $('menu').hidden = true;
+    for (const id of ['menu', 'sortie']) $(id).hidden = true;
     $('story').hidden = false;
     showAct(0);
     $('story-next').focus({ preventScroll: true });
@@ -162,10 +206,148 @@
   $('paused-brief').onclick = () => openBrief($('paused'), '返回');
   $('menu-story').onclick = () => playStory(() => { $('menu').hidden = false; });
 
-  /** 第一次：剧情 → 操作要领 → 战斗；之后直接开打 */
+  // ---------- 出战页：选关和编队 ----------
+
+  // 本关有它专门对付的敌人时，给模块加个小标记
+  const COUNTERS = {
+    flak: ['对空', (f) => f.fly],
+    guard: ['拦弹', (f) => f.shot],
+    gauss: ['穿甲', (f) => f.armor || f.shield],
+    emp: ['破膜', (f) => f.shield],
+  };
+  function lockIcon() {
+    const box = el('span', { className: 'lock' });
+    box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11h13v9h-13zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11"/></svg>';
+    return box;
+  }
+
+  let sortieBack = null; // 从哪个界面进来的，返回时回去
+  let focus = null;      // 正在看哪个模块
+  function openSortie(from, at = stage) {
+    sortieBack = from;
+    from.hidden = true;
+    stage = at;
+    focus = null;
+    fixSquad();
+    drawSortie();
+    $('sortie').hidden = false;
+  }
+  function closeSortie() {
+    $('sortie').hidden = true;
+    sortieBack.hidden = false;
+  }
+  const starRow = (n) => el('span', { className: 'stars' }, ...[1, 2, 3].map((i) => el('i', { className: i <= n ? 'on' : '', textContent: '★' })));
+
+  /** problem：操作没做成的原因，优先显示 */
+  function drawSortie(problem) {
+    const { min, max } = CONFIG.loadout;
+    $('stages').replaceChildren(...STAGES.map((s, i) => {
+      const open = isOpen(i);
+      const state = !open ? el('small', {}, lockIcon(), '未解锁') : bestOf(i) ? el('small', {}, starRow(bestOf(i))) : el('small', { textContent: '可出战' });
+      const btn = el('button', { type: 'button', className: open ? '' : 'locked' }, el('i', { textContent: i + 1 }), el('b', { textContent: s.name }), state);
+      btn.setAttribute('aria-pressed', i === stage);
+      btn.setAttribute('aria-label', `${s.name}，${!open ? '未解锁' : bestOf(i) ? `已守住，${bestOf(i)} 颗星` : '可出战'}`);
+      btn.onclick = () => {
+        if (!open) { drawSortie(`先守住${STAGES[i - 1].name}，才能去${s.name}。`); return; }
+        stage = i;
+        drawSortie();
+        $('stages').children[i].focus({ preventScroll: true });
+      };
+      return btn;
+    }));
+
+    const kinds = new Set(STAGES[stage].waves.flatMap((w) => Object.keys(w.enemies)));
+    const foes = Object.keys(CONFIG.enemies).filter((k) => kinds.has(k));
+    $('stage-foes').replaceChildren(...foes.map((k) => {
+      const { name, color } = CONFIG.enemies[k];
+      return tint(el('span', { title: name }, picture(128, (cv) => Foes.icon(cv, k)), el('small', { textContent: name })), color);
+    }));
+    $('stage-tip').textContent = STORY.stages[STAGES[stage].id].tip;
+
+    $('squad-count').textContent = `已选 ${squad.length}/${max}`;
+    $('star-left').textContent = `★ ${starsLeft()}`;
+    $('star-left').title = '没花掉的星星';
+    $('squad').replaceChildren(...[...MODULES, typeById.barrier].map((t) => {
+      const open = t.special || unlocked(t.id);
+      const on = t.special || squad.includes(t.id);
+      const btn = tint(el('button', { type: 'button', className: [!open && 'locked', t.special && 'own', t.id === focus && 'focus'].filter(Boolean).join(' ') },
+        picture(144, (cv) => Tiles.icon(cv, t.id, on ? 1 : 0)), el('b', { textContent: t.name })), t.color);
+      btn.dataset.id = t.id;
+      if (!t.special) btn.setAttribute('aria-pressed', on);
+      if (open) btn.append(dots(boosts()[t.id] || 0));
+      else btn.append(lockIcon(), el('small', {}, ...['守住', STAGES[giver(t.id) - 1].name, '后得到'].map((w) => el('span', { textContent: w }))));
+      const [mark, beats] = COUNTERS[t.attack] || [];
+      if (open && mark && foes.some((k) => beats(CONFIG.enemies[k]))) btn.append(el('em', { textContent: mark }));
+      if (fresh.has(t.id)) btn.append(el('em', { textContent: '新', className: 'new' }));
+      if (t.special) btn.append(el('em', { textContent: '自带', className: 'plain' }));
+      btn.onclick = () => pickModule(t, open);
+      return btn;
+    }));
+    drawDetail(problem || (squad.length < min ? `至少带 ${min} 种，还差 ${min - squad.length} 种。` : ''));
+    $('sortie-go').disabled = squad.length < min;
+  }
+  const dots = (n) => el('span', { className: 'dots', title: `强化 ${n} 次` }, ...Array.from({ length: CONFIG.upgrade.max }, (_, i) => el('i', { className: i < n ? 'on' : '' })));
+
+  /** 底部那一行：正在看的模块是干什么的，能不能强化 */
+  function drawDetail(problem) {
+    const { min, max } = CONFIG.loadout;
+    const t = typeById[focus];
+    const open = t && (t.special || unlocked(t.id));
+    const n = (t && boosts()[t.id]) || 0;
+    const left = starsLeft();
+    const box = $('squad-note');
+    box.classList.toggle('warn', !!problem);
+    if (!t) box.replaceChildren(problem || (left ? `有 ${left} 颗星没花。点一个模块强化，血量、威力、射程各加 ${CONFIG.upgrade.step * 100}%，随时能退。` : `带 ${min} 到 ${max} 种，空投只发选中的。点一下看用途。`));
+    else {
+      const { use, role } = STORY.tiles[t.attack];
+      const boost = 1 + n * CONFIG.upgrade.step;
+      const figure = !open ? '' : t.special ? `血量 ${Math.round(t.hp * CONFIG.levels[t.startLevel].hp * boost)}` : `射程 ${+(t.range * boost).toFixed(1)} 格`;
+      const swap = t.special || !open ? '' : squad.includes(t.id) ? '再点取下' : '再点带上';
+      box.replaceChildren(
+        el('b', { textContent: t.name }), el('span', { textContent: [use, figure].filter(Boolean).join(' · ') }),
+        el('small', { textContent: problem || (open ? `${role}。${swap && `${swap}。`}` : `${role}。守住${STAGES[giver(t.id) - 1].name}后得到。`) }));
+    }
+    $('upgrade').hidden = !open;
+    $('refund').hidden = !open || !n;
+    $('upgrade').disabled = n >= CONFIG.upgrade.max || left < 1;
+    $('upgrade').textContent = n >= CONFIG.upgrade.max ? '已满' : '强化 ★1';
+    $('upgrade').title = `血量、威力、射程加 ${CONFIG.upgrade.step * 100}%，出手快 ${CONFIG.upgrade.step * 100}%。随时能退`;
+  }
+  /** 第一次点是看说明（没带的顺手带上），再点一次取下 */
+  function pickModule(t, open) {
+    const { max } = CONFIG.loadout;
+    const again = focus === t.id;
+    const on = squad.includes(t.id);
+    let problem = '';
+    focus = t.id;
+    fresh.delete(t.id);
+    if (open && !t.special && (again || !on)) {
+      if (!on && squad.length >= max) problem = `最多带 ${max} 种，先取下一种，再带${t.name}。`;
+      else squad = MODULES.map((m) => m.id).filter((id) => (id === t.id ? !on : squad.includes(id)));
+      if (squad.length >= CONFIG.loadout.min) write('loadout', squad);
+    }
+    drawSortie(problem);
+    $('squad').querySelector(`[data-id="${t.id}"]`).focus({ preventScroll: true });
+  }
+  function upgrade(by) {
+    const mine = boosts();
+    const n = (mine[focus] || 0) + by;
+    if (n > CONFIG.upgrade.max || n < 0 || (by > 0 && starsLeft() < 1)) return;
+    mine[focus] = n;
+    if (!n) delete mine[focus];
+    write(upgradeKey(), mine);
+    drawSortie();
+  }
+  $('upgrade').onclick = () => upgrade(1);
+  $('refund').onclick = () => upgrade(-1);
+  $('sortie-back').onclick = closeSortie;
+  $('sortie-go').onclick = launch;
+  $('result-squad').onclick = () => openSortie($('result'), STAGES.indexOf(game.stage));
+
+  /** 第一次进第一关先放剧情；没看过操作要领的先看要领 */
   function launch() {
-    const brief = () => (seen('brief') ? newGame() : openBrief($('menu'), '进入战场', newGame));
-    if (seen('story')) brief();
+    const brief = () => (seen('brief') ? newGame() : openBrief($('sortie'), '进入战场', newGame));
+    if (stage > 0 || seen('story')) brief();
     else playStory(brief);
   }
 
@@ -175,7 +357,7 @@
   function resetComms() {
     Object.assign(comms, { list: [], left: 0, told: new Set(), phase: 'prep' });
     $('comms').classList.remove('show', 'talk');
-    say(STORY.comms.prep);
+    say(STORY.stages[game.stage.id].open);
   }
   /** urgent 会打断正在说的话。只是一条浮条，不暂停也不挡操作 */
   function say(line, urgent = false) {
@@ -198,7 +380,8 @@
       else if (e.type === 'lastStand') sayOnce('lastStand', true);
       else if (e.type === 'wave') {
         // 第一种新敌人和开场白合成一句，其余的排队
-        const intros = e.fresh.map((k) => STORY.foes[k].intro);
+        const earlier = STAGES.slice(0, STAGES.indexOf(game.stage)).flatMap((s) => s.waves.flatMap((w) => Object.keys(w.enemies))); // 前面的关里见过的不再介绍
+        const intros = e.fresh.filter((k) => !earlier.includes(k)).map((k) => STORY.foes[k].intro);
         say((STORY.comms.waveStart[e.wave] || '') + (intros.shift() || ''), true);
         intros.forEach((t) => say(t));
       }
@@ -226,7 +409,9 @@
   // ---------- 流程 ----------
 
   function newGame() {
-    game = new Game(CONFIG, settings);
+    game = createGame();
+    $('waves').replaceChildren(...game.waves.map(() => el('span', {}, el('i', {}))));
+    cache.clear();
     renderer.reset();
     selected = null;
     move = null;
@@ -235,7 +420,7 @@
     started = true;
     running = true;
     app.classList.remove('title');
-    for (const id of ['menu', 'paused', 'result']) $(id).hidden = true;
+    for (const id of ['menu', 'paused', 'result', 'sortie']) $(id).hidden = true;
     resetComms();
     layout();
   }
@@ -243,7 +428,7 @@
     started = false;
     running = false;
     app.classList.add('title');
-    for (const id of ['paused', 'result']) $(id).hidden = true;
+    for (const id of ['paused', 'result', 'sortie']) $(id).hidden = true;
     $('menu').hidden = false;
   }
   function pause() {
@@ -257,8 +442,7 @@
     Sound.unlock();
     if (e.target.closest('button, #story, input')) Sound.ui('click');
   }, true);
-  $('start').onclick = launch;
-  $('again').onclick = newGame;
+  $('start').onclick = () => openSortie($('menu'));
   $('restart').onclick = newGame;
   $('quit').onclick = goTitle;
   $('result-menu').onclick = goTitle;
@@ -284,14 +468,32 @@
     } catch { /* 浏览器不支持就保持原样 */ }
   };
 
+  let gained = []; // 这一局守住后新得到的模块
   function showResult() {
     const s = game.stats;
     const won = game.phase === 'won';
     $('result').classList.toggle('won', won);
-    const ending = STORY.endings[won ? 'won' : 'lost'];
-    $('result-title').textContent = ending.title;
-    $('result-story').replaceChildren(...ending.lines.map((t) => el('p', { textContent: t.replace('{wave}', game.wave + 1) })));
-    $('result-sub').textContent = `${won ? '守住全部波次' : `第 ${game.wave + 1} 波失守`} · 用时 ${clock(game.time)} · 基地剩余 ${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}`;
+    const at = STAGES.indexOf(game.stage);
+    const next = won && STAGES[at + 1];
+    const { endings, stages, tiles } = STORY;
+    const ending = next ? { ...endings.held, lines: [stages[game.stage.id].won] } : endings[won ? 'won' : 'lost'];
+    const fill = (t) => t.replace('{wave}', game.wave + 1).replace('{name}', game.stage.name);
+    $('result-title').textContent = fill(ending.title);
+    $('result-story').replaceChildren(...ending.lines.map((t) => el('p', { textContent: fill(t) })));
+    $('result-gain').hidden = !gained.length;
+    $('result-gain').replaceChildren(...gained.map((id) => tint(el('li', {},
+      picture(128, (c) => Tiles.icon(c, id, 1)),
+      el('p', {}, el('b', { textContent: `新模块：${typeById[id].name}` }), tiles[typeById[id].attack].use)), typeById[id].color)));
+    $('again').textContent = next ? '下一关' : '再来';
+    $('again').onclick = next ? () => openSortie($('result'), at + 1) : () => { stage = at; newGame(); };
+    $('result-sub').textContent = `${won ? '守住全部波次' : `第 ${game.wave + 1} 波失守`} · 用时 ${clock(game.time)} · 基地剩余\u00a0${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}${won && at > cleared ? ' · 跳关不记进度' : ''}`.replaceAll(' · ', '\u00a0· '); // 换行时点号留在行尾
+    const { hp, lost } = CONFIG.stars;
+    const marks = [
+      [won, '守住', '这一关'],
+      [won && game.baseHp >= CONFIG.base.hp * hp, '基地血量', `${Math.round(hp * 100)}% 以上`],
+      [won && s.lost <= lost, `丢的模块不超过 ${lost} 块`, `路障不算，这局丢了 ${s.lost}`],
+    ];
+    $('result-stars').replaceChildren(...marks.map(([got, ...why]) => el('li', { className: got ? 'got' : '' }, el('b', { textContent: '★' }), el('p', {}, ...why.map((w) => el('span', { textContent: w }))))));
     const drought = s.drought.count ? `${typeById[s.drought.type].name} ${s.drought.count} 块` : '没等过';
     const rows = [
       ['放置数', s.placed], ['激活数', s.activated],
@@ -302,7 +504,7 @@
     $('result-stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
     const [head, field, total] = document.querySelectorAll('#result tr');
     for (const tr of [head, field, total]) while (tr.children.length > 1) tr.lastChild.remove();
-    CONFIG.waves.forEach((_, i) => {
+    game.waves.forEach((_, i) => {
       const w = s.waves[i];
       head.append(el('th', { textContent: i + 1, scope: 'col' }));
       field.append(el('td', { textContent: w ? w.onField : '–' }));
@@ -480,6 +682,7 @@
     if (e.key !== 'Escape') return;
     if (!$('story').hidden) { endStory(); return; }
     if (!$('codex').hidden) { closeCodex(); return; }
+    if (!$('sortie').hidden) { closeSortie(); return; }
     if (!running) return;
     if (move) move = null;
     else pause();
@@ -500,38 +703,40 @@
   /** 档案、操作要领和剧情里的图，内容来自 CONFIG 和 STORY，只需生成一次 */
   function drawGuides() {
     const tile = (type, level, size = 160) => picture(size, (c) => Tiles.icon(c, type, level));
-    const basic = CONFIG.blocks.slice(0, 4);
     $('codex-foes').replaceChildren(...Object.entries(CONFIG.enemies).map(([kind, c]) => {
-      const first = CONFIG.waves.findIndex((w) => w.enemies[kind]);
+      const first = STAGES.find((s) => s.waves.some((w) => w.enemies[kind]));
       const { lore, tip } = STORY.foes[kind];
       return tint(el('li', {},
         picture(256, (cv) => Foes.icon(cv, kind)),
         el('div', {},
-          el('b', { textContent: c.name }), el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' }), el('i', { textContent: `第 ${first + 1} 波出现` }),
+          el('b', { textContent: c.name }), el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' }), el('i', { textContent: `${first.name}起` }),
           el('p', { textContent: `${c.desc}。${lore}` }), el('p', { textContent: `应对：${tip}`, className: 'tip' }))), c.color);
     }));
-    $('codex-blocks').replaceChildren(...[...basic, typeById.barrier, ...CONFIG.blocks.slice(4).filter((t) => !t.special)].map((t) => tint(el('li', {},
-      tile(t.id, 1),
-      el('div', {}, el('b', { textContent: t.name }), basic.includes(t) || t.special ? '' : el('i', { textContent: '10 种模式' }), el('p', { textContent: `${STORY.tiles[t.attack].role}。${STORY.tiles[t.attack].lore}` }))), t.color)));
-    $('waves').replaceChildren(...CONFIG.waves.map(() => el('span', {}, el('i', {}))));
+    $('codex-blocks').replaceChildren(...CONFIG.blocks.map((t) => {
+      const { use, role, lore } = STORY.tiles[t.attack];
+      const from = t.special ? '自带，不占编队' : giver(t.id) ? `守住${STAGES[giver(t.id) - 1].name}后得到` : '';
+      return tint(el('li', {}, tile(t.id, 1), el('div', {},
+        el('b', { textContent: t.name }), from ? el('i', { textContent: from }) : '',
+        el('p', { textContent: `${use}。${role}。`, className: 'use' }), el('p', { textContent: lore }))), t.color);
+    }));
 
     const arrow = (d) => {
       const box = el('span', {});
       box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
       return box.firstChild;
     };
-    const [a, b, c, d] = basic.map((t) => t.id);
+    const [a, b, c] = CONFIG.loadout.initial;
     const { merges, maxLevel } = CONFIG.fall;
     const [merge, shield, jump] = [merges[0], merges.find((m) => m.shield), merges.find((m) => m.up > 1)].map((m) => m.count);
     const pics = [
-      [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(d, 0))],
+      [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(a, 0))],
       [...Array.from({ length: merge }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
       // 左右各两块、中间空着，第五块落进去，直接变高级的
-      [el('span', { className: 'five' }, ...Array.from({ length: jump }, () => tile(c, 0)), arrow('M12 2v18M5 13l7 7 7-7')),
-        arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(c, merges.find((m) => m.up > 1).up), { className: 'big' })],
+      [el('span', { className: 'five' }, ...Array.from({ length: jump }, () => tile(b, 0)), arrow('M12 2v18M5 13l7 7 7-7')),
+        arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(b, merges.find((m) => m.up > 1).up), { className: 'big' })],
       [tile('barrier', 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
     ];
-    const fill = { merge, shield, jump, level: maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };
+    const fill = { merge, shield, jump, level: maxLevel, prep: CONFIG.timing.prep, waves: STAGES[0].waves.length };
     const text = (t) => t.replace(/\{(\w+)\}/g, (_, k) => fill[k]);
     $('brief-list').replaceChildren(...STORY.brief.map((r, i) => el('li', {},
       el('div', { className: 'pic' }, ...pics[i]), el('b', { textContent: text(r.title) }), el('p', { textContent: text(r.text) }))));
@@ -613,7 +818,7 @@
     text($('hp'), `${game.baseHp}/${CONFIG.base.hp}`);
     set('hpFill', game.baseHp / CONFIG.base.hp, (v) => { $('hp-fill').style.transform = `scaleX(${v})`; });
     set('low', game.baseHp <= CONFIG.base.hp * LOW_HP, (low) => $('hp').closest('.base').classList.toggle('low', low));
-    const total = CONFIG.waves.length;
+    const total = game.waves.length;
     const left = game.countdown();
     if (game.phase === 'prep') { text($('phase'), `准备 ${Math.ceil(left)} 秒`); text($('phase-sub'), '先铺方块'); }
     else if (game.phase === 'gap') { text($('phase'), `第 ${game.wave + 2} 波 ${Math.ceil(left)} 秒后`); text($('phase-sub'), `共 ${total} 波`); }
@@ -629,7 +834,7 @@
     [...$('waves').children].forEach((seg, i) => {
       let done = i < wave || (i === wave && (phase === 'gap' || phase === 'won')) ? 1 : 0;
       if (i === wave && (phase === 'wave' || phase === 'lost')) {
-        const all = Object.values(CONFIG.waves[i].enemies).reduce((a, b) => a + b, 0);
+        const all = Object.values(game.waves[i].enemies).reduce((a, b) => a + b, 0);
         done = Math.max(0, 1 - (game.toSpawn.length + game.enemies.length) / all);
       }
       set(`wave${i}`, done, () => { seg.firstChild.style.transform = `scaleX(${done})`; });
@@ -664,7 +869,7 @@
   /** 配乐跟着局面走：场景看阶段，紧张程度看敌人离基地多近、血还剩多少 */
   function score() {
     const { phase, wave } = game;
-    const last = wave === CONFIG.waves.length - 1;
+    const last = wave === game.waves.length - 1;
     Sound.music.scene(!started ? 'title' : game.over ? phase : phase === 'prep' ? 'prep' : last ? 'final' : 'battle');
     Sound.music.pause(started && !running && !game.over);
     if (!started || game.over) return;
@@ -677,6 +882,17 @@
   function endGame() {
     const ended = game;
     $('comms').classList.remove('show', 'talk');
+    // 进度当场就存，不等结算页。靠“全部解锁”跳到后面的关，打赢也不记
+    const at = STAGES.indexOf(game.stage);
+    gained = [];
+    if (at <= cleared && game.stars > bestOf(at)) { best[at] = game.stars; write('stars', STAGES.map((_, i) => Number(best[i]) || 0)); }
+    if (game.phase === 'won' && at === cleared) {
+      const had = Game.modules(CONFIG, passed());
+      cleared++;
+      write('progress', cleared);
+      gained = Game.modules(CONFIG, passed()).filter((id) => !had.includes(id));
+      gained.forEach((id) => fresh.add(id));
+    }
     setTimeout(() => { if (started && game === ended) showResult(); }, 900); // 期间可能已经重开
   }
 

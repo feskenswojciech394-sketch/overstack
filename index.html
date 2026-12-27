@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Overstack · 七号锚地</title>
-<meta name="description" content="异星裂谷里的合成塔防：选方块、点列落下，三块同型相连就激活升级，守住反应堆五次潮涌。">
+<title>Overstack · 异星合成塔防</title>
+<meta name="description" content="异星裂谷里的合成塔防：选方块、点列落下，三块同型相连就激活升级，带着编队一关关守到巢心。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -51,7 +51,7 @@
       <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="76"><stop offset="0" stop-color="#fff"/><stop offset=".52" stop-color="#d3e6e6"/><stop offset=".54" stop-color="#7fc9c9"/><stop offset="1" stop-color="#2f8387"/></linearGradient>
       <mask id="slit" maskUnits="userSpaceOnUse" x="-4" y="0" width="512" height="76"><path fill="#fff" d="M-4 0H512V76H-4z"/><path stroke="#000" stroke-width="2.2" d="M-4 25.500H512M-4 51.500H512"/></mask></defs>
       <g mask="url(#slit)" fill="none" stroke="url(#ink)" stroke-width="12" stroke-miterlimit="4"><path transform="translate(8 8)" d="M10 0H30L40 10V50L30 60H10L0 50V10Z"/><path transform="translate(64 8)" d="M0 0V28L20 60L40 28V0"/><path transform="translate(120 8)" d="M40 0H0V60H40M0 30H31"/><path transform="translate(176 8)" d="M0 60V0H30L40 10V25L32 34H0M22 34L40 60"/><path transform="translate(232 8)" d="M40 0H10L0 10V22L8 30H32L40 38V50L30 60H0"/><path transform="translate(288 8)" d="M-2 0H42M20 0V60"/><path transform="translate(344 8)" d="M0 60V18L18 0H22L40 18V60M0 40H40"/><path transform="translate(400 8)" d="M40 0H10L0 10V50L10 60H40"/><path transform="translate(456 8)" d="M0 0V60M40 0L12 30H0M12 30L40 60"/></g></svg></h1>
-    <p class="sub">七号锚地 · 撑过五次潮涌</p>
+    <p class="sub">从七号锚地，一路守到巢心</p>
     <nav>
       <button id="start" type="button" class="primary">开始行动</button>
       <button id="menu-story" type="button">行动简报</button>
@@ -123,6 +123,21 @@
     <button id="story-skip" type="button">跳过</button>
   </section>
 
+  <section class="overlay shade" id="sortie" hidden>
+    <div class="card">
+      <div id="stages" role="group" aria-label="选关"></div>
+      <div class="intel"><div id="stage-foes"></div><p id="stage-tip"></p></div>
+      <div class="squad-head"><h2>编队</h2><b id="squad-count"></b><small>带得少，容易凑齐</small><b id="star-left"></b></div>
+      <div id="squad" role="group" aria-label="选模块"></div>
+      <div class="detail">
+        <button id="sortie-back" type="button">返回</button>
+        <p id="squad-note" role="status"></p>
+        <button id="refund" type="button">退回</button><button id="upgrade" type="button"></button>
+        <button id="sortie-go" type="button" class="primary">出战</button>
+      </div>
+    </div>
+  </section>
+
   <section class="overlay shade" id="brief" hidden>
     <div class="card">
       <h2>操作要领</h2>
@@ -141,9 +156,7 @@
       <label class="opt"><span><b>救场机制</b><small>保底、补给、最后防线</small></span><input type="checkbox" role="switch" id="set-rescue"></label>
       </div>
       <label class="opt"><span><b>音乐</b><small>关掉只留音效</small></span><input type="checkbox" role="switch" id="set-music"></label>
-      <fieldset class="opt"><span><b>方块种类</b><small>多 6 种武器，各有专长，更难凑齐</small></span>
-        <span class="seg"><label><input type="radio" name="types" value="4" id="types-4"><i>4 种</i></label><label><input type="radio" name="types" value="10" id="types-10"><i>10 种</i></label></span>
-      </fieldset>
+      <label class="opt"><span><b>全部解锁</b><small>五关和所有模块直接开放，不影响进度</small></span><input type="checkbox" role="switch" id="set-all"></label>
       <div class="row end"><small id="settings-note" hidden>改玩法选项会重开这一局</small><button type="button" id="settings-cancel">取消</button><button type="submit" class="primary" id="settings-ok"></button></div>
     </form>
   </section>
@@ -173,11 +186,13 @@
       <div class="ending">
         <h2 id="result-title"></h2>
         <div id="result-story"></div>
-        <div class="row"><button id="again" type="button" class="primary">再来一局</button></div>
-        <div class="row"><button id="result-settings" type="button">改设置</button><button id="result-menu" type="button">主界面</button></div>
+        <ul id="result-gain" hidden></ul>
+        <div class="row"><button id="again" type="button" class="primary"></button></div>
+        <div class="row"><button id="result-squad" type="button">换编队</button><button id="result-settings" type="button">设置</button><button id="result-menu" type="button">主界面</button></div>
       </div>
       <div class="report">
         <p id="result-sub"></p>
+        <ul id="result-stars"></ul>
         <dl id="result-stats"></dl>
         <table><thead><tr><th scope="row">波次</th></tr></thead><tbody><tr><th scope="row">场上激活数</th></tr><tr><th scope="row">累计激活数</th></tr></tbody></table>
       </div>
