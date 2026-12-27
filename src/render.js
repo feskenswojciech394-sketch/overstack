@@ -258,13 +258,17 @@ var Renderer = (() => {
           if (!o || o.type !== b.type || o.level !== b.level) continue;
           const x = this.X(col + 0.5 + dx / 2);
           const y = this.Y(row + 0.5 + dy / 2);
-          // 正好卡进两块外壳中点的卡口
-          const [w, h] = dx ? [s * 0.15, s * 0.17] : [s * 0.17, s * 0.15];
-          const color = b.level ? this.types[b.type].color : '#c9ced2';
-          ctx.fillStyle = '#05080d';
-          ctx.fillRect(x - w / 2, y - h / 2, w, h);
-          ctx.fillStyle = color;
-          ctx.fillRect(x - w / 2 + s * 0.03, y - h / 2 + s * 0.03, w - s * 0.06, h - s * 0.06);
+          // 一小段跨过接缝的亮条，正好落在两块外壳中点的缺口里
+          ctx.lineCap = 'round';
+          for (const [w, c] of [[0.13, '#05080d'], [0.055, b.level ? this.types[b.type].color : '#aeb5bc']]) {
+            ctx.strokeStyle = c;
+            ctx.lineWidth = s * w;
+            ctx.beginPath();
+            ctx.moveTo(x - dx * s * 0.05, y - dy * s * 0.05);
+            ctx.lineTo(x + dx * s * 0.05, y + dy * s * 0.05);
+            ctx.stroke();
+          }
+          ctx.lineCap = 'butt';
         }
       });
     }

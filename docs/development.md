@@ -31,7 +31,8 @@
 ## 加一种方块
 
 1. `config.js` 的 `blocks` 加一条。`attack` 选现成的，字段说明在注释里；`special: true` 的不进随机队列。
-2. `src/art/tiles.js` 的 `CORES` 里加对应 `icon` 的核心：一个轮廓（或球、环），加外壳纹理 `skin` 和配件 `fit`。外壳轮廓不要改，核心的剪影要和已有的明显不同。
+2. `src/art/tiles.js` 的 `CORES` 里加对应 `icon` 的核心轮廓，并选一种外壳 `shell`。核心的剪影要和已有的明显不同。
+   颜色在 `config.js`：`color` 是核心的霓虹色，`casing` 是外壳的灰调色，两者最好不同色系，否则没有亮点。
 3. 用了新的 `attack`，要在 `game.js` 的 `_act` 里实现，并在 `story.js` 的 `tiles` 里写说明。
 
 ## 加一种敌人
