@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Overstack 玩法原型</title>
-<meta name="description" content="横屏网页塔防原型：选方块、点列落下，三个同种合成一个会攻击的方块，守住左侧基地 5 波。">
+<meta name="description" content="横屏网页塔防原型：选方块、点列落下，三个同种相连就合成升级，守住左侧基地 5 波。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -43,7 +43,7 @@
       <h1>Overstack</h1>
       <ol>
         <li>右侧选一块，再点场地里的一列，方块从上方落下。按住可以左右滑动瞄准，松手才落。</li>
-        <li>横或竖连上 3 个同种灰块，合成 1 个会发光攻击的方块。</li>
+        <li>同种灰块上下左右连上 3 个就合成，激活后开始攻击；3 个同级的还能继续升级，最高 3 级。</li>
         <li>45 秒后敌人从右边来，守住左边的基地，共 5 波。</li>
       </ol>
       <ul id="legend"></ul>
@@ -54,9 +54,12 @@
   <section class="overlay" id="settings" hidden>
     <form class="card">
       <h2>设置</h2>
+      <div class="opts">
       <label class="opt"><span><b>抽牌发放</b><small>每种各一块为一包，打乱后发</small></span><input type="checkbox" role="switch" id="set-bag"></label>
       <label class="opt"><span><b>砸怪</b><small>方块落下时伤害落点的敌人</small></span><input type="checkbox" role="switch" id="set-smash"></label>
       <label class="opt"><span><b>暂存格</b><small>左侧多一格，可存 1 个方块</small></span><input type="checkbox" role="switch" id="set-stash"></label>
+      <label class="opt"><span><b>救场机制</b><small>保底、补给、最后防线</small></span><input type="checkbox" role="switch" id="set-rescue"></label>
+      </div>
       <fieldset class="opt"><span><b>方块种类</b><small>10 种里多出的 6 种是占位图形</small></span>
         <span class="seg"><label><input type="radio" name="types" value="4" id="types-4"><i>4 种</i></label><label><input type="radio" name="types" value="10" id="types-10"><i>10 种</i></label></span>
       </fieldset>

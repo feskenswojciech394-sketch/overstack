@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const Board = require('../src/board.js');
 
 /*
- * 用文字画棋盘，最后一行是地面。小写 = 灰块，大写 = 已激活，. = 空。
+ * 用文字画棋盘，最后一行是地面。小写 = 灰块，大写 = 1 级，. = 空。
+ * show() 里 2 级以上显示成数字，种类另外断言。
  */
 function setup(art, opts = {}) {
   const lines = art.trim().split('\n').map((l) => l.trim());
@@ -16,14 +17,14 @@ function setup(art, opts = {}) {
   lines.reverse().forEach((line, row) => [...line].forEach((ch, col) => {
     if (ch === '.') return;
     assert.equal(board.stacks[col].length, row, '画的棋盘里有悬空方块');
-    board.stacks[col].push({ id: id++, type: ch.toLowerCase(), active: ch !== ch.toLowerCase() });
+    board.stacks[col].push({ id: id++, type: ch.toLowerCase(), level: ch === ch.toLowerCase() ? 0 : 1 });
   }));
   return {
     board,
     events,
     merges: () => events.filter((e) => e.type === 'merge'),
-    drop: (col, type, active = false) => {
-      const block = { id: id++, type, active };
+    drop: (col, type, level = 0) => {
+      const block = { id: id++, type, level };
       assert.ok(board.drop(col, block));
       return block;
     },
@@ -34,7 +35,7 @@ function show(board) {
   const height = Math.max(1, ...board.stacks.map((s) => s.length));
   const out = [];
   for (let row = height - 1; row >= 0; row--) {
-    out.push(board.stacks.map((s) => (s[row] ? (s[row].active ? s[row].type.toUpperCase() : s[row].type) : '.')).join(''));
+    out.push(board.stacks.map((s) => (s[row] ? [s[row].type, s[row].type.toUpperCase()][s[row].level] || s[row].level : '.')).join(''));
   }
   return out.join('\n');
 }
@@ -81,31 +82,147 @@ test('竖向：合成的是最后落下的那块，并落回底部', () => {
   assert.equal(merges()[0].row, 3, '合成发生在落点那一行');
 });
 
-test('不同种类、已激活方块不参与合成', () => {
+test('不同种类、不同等级不合成', () => {
   const mixed = setup('ab.');
   mixed.drop(2, 'a');
   mixed.board.settle();
   assert.equal(show(mixed.board), 'aba');
 
-  const active = setup('Aa.');
-  active.drop(2, 'a');
-  active.board.settle();
-  assert.equal(show(active.board), 'Aaa');
+  const levels = setup('Aa.');
+  levels.drop(2, 'a');
+  levels.board.settle();
+  assert.equal(show(levels.board), 'Aaa');
 
   const dropActive = setup('aa.');
-  dropActive.drop(2, 'a', true);
+  dropActive.drop(2, 'a', 1);
   dropActive.board.settle();
   assert.equal(show(dropActive.board), 'aaA');
 });
 
-test('斜向不合成', () => {
+test('斜着不算相连', () => {
   const { board, drop, merges } = setup(`
     .a.
     abb`);
-  drop(2, 'b', true);
+  drop(2, 'c');
   drop(2, 'a');
   board.settle();
   assert.equal(merges().length, 0);
+});
+
+test('L 形：落在拐角，合成在拐角', () => {
+  const { board, drop, merges } = setup(`
+    .a
+    ab`);
+  const last = drop(0, 'a');
+  board.settle();
+  assert.equal(merges().length, 1);
+  assert.equal(merges()[0].block, last);
+  assert.equal(show(board), 'Ab');
+});
+
+test('L 形：落在末端，合成在落点', () => {
+  const { board, drop, merges } = setup('aab');
+  drop(2, 'c');
+  const last = drop(1, 'a');
+  board.settle();
+  assert.equal(merges()[0].block, last);
+  assert.equal(show(board), art(`
+    ..c
+    .Ab`));
+});
+
+test('L 形：塌落触发时合成在拐角那格', () => {
+  const { board, merges } = setup(`
+    a..
+    b..
+    ba.
+    ca.`);
+  const corner = board.get(1, 1);
+  board.remove(0, 2); // a 落到第 2 行，还连不上
+  board.settle();
+  assert.equal(merges().length, 0);
+  board.remove(0, 1); // a 落到第 1 行，挨着右边竖着的两个 a
+  board.settle();
+  assert.equal(merges()[0].block, corner);
+  assert.equal(show(board), 'cA.');
+});
+
+test('空中吸附也认任意形状', () => {
+  const { board, drop, merges } = setup(`
+    .a
+    .a
+    .b
+    .c`);
+  drop(0, 'a');
+  board.settle();
+  assert.deepEqual([merges()[0].air, merges()[0].col, merges()[0].row], [true, 0, 3], '碰到上面那个就连上了');
+  assert.equal(show(board), art(`
+    .b
+    Ac`));
+});
+
+test('三个 1 级合成 2 级，三个 2 级合成 3 级，到上限为止', () => {
+  const { board, drop } = setup('AA.');
+  drop(2, 'a', 1);
+  board.settle();
+  assert.equal(show(board), '..2');
+  drop(1, 'a', 2);
+  drop(0, 'a', 2);
+  board.settle();
+  assert.equal(show(board), '3..');
+  drop(1, 'a', 3);
+  drop(2, 'a', 3);
+  board.settle();
+  assert.equal(show(board), '333', '3 级是上限，不再合成');
+});
+
+test('上限改成 5 时能一路升到 5 级', () => {
+  const { board, drop } = setup('...', { maxLevel: 5 });
+  for (let level = 0; level < 5; level++) {
+    board.stacks.forEach((stack) => { stack.length = 0; });
+    for (let col = 0; col < 3; col++) drop(col, 'a', level);
+    board.settle();
+    assert.equal(Math.max(...board.stacks.flat().map((b) => b.level)), level + 1);
+  }
+  assert.equal(show(board), '5..');
+});
+
+test('原地连续升级算连锁：灰块合成 1 级后，挨着两个 1 级，直接升 2 级', () => {
+  const { board, drop, merges } = setup('AA.aa');
+  const last = drop(2, 'a');
+  board.settle();
+  assert.deepEqual(merges().map((m) => [m.level, m.chain]), [[1, 1], [2, 2]]);
+  assert.equal(show(board), '..2..');
+  assert.equal(board.get(2, 0), last);
+});
+
+test('空中连续升级：合成 1 级后在同一行接着升 2 级', () => {
+  const { board, drop, merges } = setup(`
+    A.aa
+    A.bc
+    c.cb`);
+  drop(1, 'a');
+  board.settle();
+  assert.deepEqual(merges().map((m) => [m.level, m.chain, m.air]), [[1, 1, true], [2, 2, true]]);
+  assert.equal(show(board), art(`
+    ..bc
+    c2cb`));
+});
+
+test('塌落途中经过也会空中吸附', () => {
+  const { board, merges } = setup(`
+    a..
+    a..
+    a..`.replace(/a/g, 'x').replace('x', 'a') + `
+    xbc
+    xcb`);
+  // 右边第 2 行放两个 a，左列的 a 从第 4 行一路塌下来会经过
+  board.stacks[1].push({ id: 60, type: 'a', level: 0 });
+  board.stacks[2].push({ id: 61, type: 'a', level: 0 });
+  board.stacks[0].splice(0, 5, { id: 62, type: 'd', level: 0 });
+  board.falling.push({ block: { id: 63, type: 'a', level: 0 }, col: 0, y: 4, kind: 'collapse', chain: 1, hold: 0 });
+  board.settle();
+  assert.deepEqual(merges().map((m) => [m.air, m.row, m.chain]), [[true, 2, 2]]);
 });
 
 test('连成 4 个、5 个时只消耗 3 个', () => {
@@ -120,7 +237,7 @@ test('连成 4 个、5 个时只消耗 3 个', () => {
   assert.equal(show(five.board), 'a.A.a');
 });
 
-test('横竖同时成立时先算横向', () => {
+test('横竖同时连上时只消耗最近的 3 个，多的留下', () => {
   const { board, drop, merges } = setup(`
     .aa
     abc
@@ -130,8 +247,8 @@ test('横竖同时成立时先算横向', () => {
   assert.equal(merges().length, 1);
   assert.equal(merges()[0].air, false);
   assert.equal(show(board), art(`
-    A..
-    abc
+    ..a
+    Abc
     acb`));
 });
 
@@ -314,7 +431,7 @@ test('列满不能再放；空中的方块也占位置', () => {
     a`);
   drop(0, 'c');
   assert.equal(board.canDrop(0), false);
-  assert.equal(board.drop(0, { id: 99, type: 'c', active: false }), false);
+  assert.equal(board.drop(0, { id: 99, type: 'c', level: 0 }), false);
   board.settle();
   assert.equal(board.stacks[0].length, 7);
 });
@@ -337,7 +454,7 @@ test('preview 与实际结果一致（随机对照）', () => {
   const { board, events, drop } = setup('......');
   let mergesSeen = 0;
   let airSeen = 0;
-  for (let i = 0; i < 4000; i++) {
+  for (let i = 0; i < 12000; i++) {
     const col = rnd(6);
     if (rnd(4) === 0 && board.stacks[col].length) {
       board.remove(col, rnd(board.stacks[col].length));
@@ -345,10 +462,11 @@ test('preview 与实际结果一致（随机对照）', () => {
       continue;
     }
     const type = 'abcd'[rnd(4)];
-    const p = board.preview(col, type);
+    const level = rnd(3);
+    const p = board.preview(col, type, level);
     if (!p) { board.remove(col, 0); board.settle(); continue; }
     events.length = 0;
-    const block = drop(col, type);
+    const block = drop(col, type, level);
     board.settle();
     const first = events.find((e) => e.type === 'merge');
     if (p.merge) {
@@ -364,7 +482,7 @@ test('preview 与实际结果一致（随机对照）', () => {
   assert.ok(mergesSeen > 100 && airSeen > 10, `样本太少：${mergesSeen}/${airSeen}`);
 });
 
-test('落定后场上不残留可合成的三连（随机压力测试）', () => {
+test('落定后场上不残留可合成的一组（随机压力测试）', () => {
   let seed = 99;
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
   const { board, drop } = setup('........');
@@ -376,10 +494,7 @@ test('落定后场上不残留可合成的三连（随机压力测试）', () =>
     if (rnd(5) === 0) {
       board.settle();
       board.forEach((b, c, r) => {
-        if (b.active) return;
-        const same = (cc, rr) => { const o = board.get(cc, rr); return o && !o.active && o.type === b.type; };
-        assert.ok(!(same(c + 1, r) && same(c + 2, r)), '残留横向三连');
-        assert.ok(!(same(c, r + 1) && same(c, r + 2)), '残留竖向三连');
+        assert.equal(board._group(c, r, b.type, b.level), null, '残留可合成的一组');
       });
     }
   }

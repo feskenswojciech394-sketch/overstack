@@ -16,9 +16,9 @@ const make = (settings, seed = 1) => new Game(CONFIG, settings, seeded(seed));
 const step = (g, seconds) => { for (let t = 0; t < seconds; t += 1 / 60) g.update(1 / 60); };
 
 let uid = 1000;
-function put(g, col, type, active = false) {
-  const hp = active ? CONFIG.blockHp.active : CONFIG.blockHp.gray;
-  const b = { id: uid++, type, active, hp, maxHp: hp, timer: 0 };
+function put(g, col, type, level = 0) {
+  const hp = g._maxHp(type, level);
+  const b = { id: uid++, type, level, hp, maxHp: hp, timer: 0 };
   g.board.stacks[col].push(b);
   return b;
 }
@@ -30,8 +30,8 @@ function enemy(g, kind, x, extra = {}) {
   return e;
 }
 
-test('设置默认全关，4 种方块', () => {
-  assert.deepEqual(make().settings, { bag: false, smash: false, stash: false, typeCount: 4 });
+test('设置默认：三个玩法开关全关，救场机制开，4 种方块', () => {
+  assert.deepEqual(make().settings, { bag: false, smash: false, stash: false, rescue: true, typeCount: 4 });
 });
 
 test('抽牌：每 4 块四种各一', () => {
@@ -48,10 +48,13 @@ test('10 种模式会发到全部 10 种，4 种模式只有 4 种', () => {
   assert.equal(kinds(10), 10);
 });
 
-test('队列满了就暂停发放', () => {
+test('队列最多 5 个，满了暂停发放，放掉一个再继续', () => {
   const g = make();
   step(g, 40);
-  assert.equal(g.queue.length, CONFIG.queue.capacity);
+  assert.equal(g.queue.length, 5);
+  g.place(g.queue[0].id, 0);
+  step(g, 3);
+  assert.equal(g.queue.length, 5);
 });
 
 test('可以放队列里任意一块，放置数 +1', () => {
@@ -76,8 +79,8 @@ test('暂存格：关闭时不可用；打开后存一块、取一块', () => {
 
 test('挪动：移到另一列顶部，原列塌落，进入冷却', () => {
   const g = make();
-  const a = put(g, 2, 'laser', true);
-  const b = put(g, 2, 'heal');
+  const a = put(g, 2, 'laser', 1);
+  const b = put(g, 2, 'shield');
   assert.equal(g.move(a.id, 2), false, '不能移到同一列');
   assert.ok(g.move(a.id, 6));
   step(g, 1);
@@ -93,7 +96,7 @@ test('挪动灰块也能触发合成', () => {
   g.move(c.id, 6);
   step(g, 1);
   assert.equal(g.board.get(6, 0), c);
-  assert.ok(c.active);
+  assert.equal(c.level, 1);
   assert.equal(g.stats.activated, 1);
 });
 
@@ -110,34 +113,36 @@ test('冰冻：敌人停 3 秒后恢复', () => {
 
 test('地面怪：停下啃，啃穿后继续前进', () => {
   const g = make();
-  const b = put(g, 5, 'heal');
+  const b = put(g, 5, 'laser');
   const e = enemy(g, 'ground', 7);
   step(g, 2);
   assert.ok(e.biting && e.x > 6 && b.hp < b.maxHp);
-  step(g, 6);
+  step(g, 5.5);
   assert.equal(g.board.get(5, 0), null);
   assert.ok(e.x < 5.5);
 });
 
 test('地面怪啃掉底部的方块可以触发合成', () => {
-  const g = make();
-  put(g, 5, 'heal'); put(g, 5, 'laser');
+  const g = make({ rescue: false });
+  put(g, 5, 'shield'); put(g, 5, 'laser');
   put(g, 3, 'laser'); put(g, 4, 'laser');
   g.board.get(5, 0).hp = 1;
   enemy(g, 'ground', 6.5, { hp: 9999 });
   step(g, 2);
   assert.equal(g.stats.activated, 1);
-  assert.ok(g.board.get(4, 0).active, '塌落触发，合成在中间那列');
+  assert.equal(g.board.get(4, 0).level, 1, '塌落触发，合成在中间那列');
 });
 
 test('水母：撞到同高度的方块自爆一次；够不着就飞到基地', () => {
   const g = make();
-  for (let i = 0; i < 4; i++) put(g, 6, i % 2 ? 'heal' : 'laser');
+  for (let i = 0; i < 4; i++) put(g, 6, i % 2 ? 'pulse' : 'laser');
   const hit = enemy(g, 'jelly', 9, { row: 3 });
   const over = enemy(g, 'jelly', 9, { row: 4 });
   step(g, 3);
   assert.ok(hit.dead);
-  assert.equal(g.board.stacks[6].length, 3, '只炸掉撞到的那一块');
+  assert.equal(g.board.stacks[6].length, 4);
+  const lost = g.board.stacks[6].map((b) => b.maxHp - b.hp);
+  assert.deepEqual(lost, [0, 0, 0, CONFIG.enemies.jelly.blastDamage], '只伤到撞上的那一块');
   assert.equal(over.dead, undefined);
   step(g, 7);
   assert.ok(over.dead);
@@ -146,21 +151,21 @@ test('水母：撞到同高度的方块自爆一次；够不着就飞到基地',
 
 test('导弹只打空中；激光打地面', () => {
   const g = make();
-  put(g, 5, 'missile', true);
+  put(g, 5, 'missile', 1);
   const ground = enemy(g, 'ground', 8);
   step(g, 1);
   assert.equal(ground.hp, ground.maxHp);
   const air = enemy(g, 'jelly', 9, { row: 3 });
   step(g, 1);
   assert.ok(air.hp < air.maxHp);
-  put(g, 4, 'laser', true);
+  put(g, 4, 'laser', 1);
   step(g, 1);
   assert.ok(ground.dead || ground.hp < ground.maxHp);
 });
 
-test('修复：治疗周围方块，不治自己；灰块什么都不做', () => {
+test('肉盾激活后修复周围方块，不治自己；灰块什么都不做', () => {
   const g = make();
-  const healer = put(g, 5, 'heal', true);
+  const healer = put(g, 5, 'shield', 1);
   const near = put(g, 6, 'laser');
   const far = put(g, 8, 'laser');
   for (const b of [healer, near, far]) b.hp = 10;
@@ -182,16 +187,16 @@ test('砸怪：开关决定落块是否伤敌', () => {
 });
 
 test('「最久没等到」：只在差一块能合成且手里没有时计数', () => {
-  const g = make();
+  const g = make({ rescue: false });
   g.queue = [];
-  g._trackDrought('heal');
+  g._trackDrought('shield');
   assert.equal(g.stats.drought.count, 0, '没有想凑的种类');
   put(g, 3, 'laser'); put(g, 4, 'laser');
   assert.deepEqual(g.wantedTypes(), ['laser']);
-  for (let i = 0; i < 3; i++) g._trackDrought('heal');
+  for (let i = 0; i < 3; i++) g._trackDrought('shield');
   assert.deepEqual(g.stats.drought, { count: 3, type: 'laser' });
   g._trackDrought('laser');
-  g._trackDrought('heal');
+  g._trackDrought('shield');
   assert.equal(g.stats.drought.count, 3, '等到后重新计');
   g.queue = [{ id: 1, type: 'laser' }];
   assert.deepEqual(g.wantedTypes(), [], '手里有就不算');
@@ -204,7 +209,7 @@ test('什么都不做会输，基地血量归零', () => {
   assert.equal(g.baseHp, 0);
 });
 
-test('机器人完整打 30 局：都能结束，胜局 3～4 分钟左右，记录齐全', () => {
+test('机器人完整打 30 局：都能结束，有输有赢，记录齐全', () => {
   let wins = 0;
   for (let seed = 1; seed <= 30; seed++) {
     const g = make({}, seed);
@@ -214,7 +219,89 @@ test('机器人完整打 30 局：都能结束，胜局 3～4 分钟左右，记
     if (g.phase !== 'won') continue;
     wins++;
     assert.equal(g.stats.waves.length, 5);
-    assert.ok(g.time > 165 && g.time < 280, `种子 ${seed} 用时 ${g.time}`);
+    assert.ok(g.time > 150 && g.time < 420, `种子 ${seed} 用时 ${g.time}`);
   }
   assert.ok(wins >= 10 && wins < 30, `胜 ${wins}/30`);
+});
+
+test('四种方块里只有肉盾是高血量', () => {
+  const [normal, tank] = [CONFIG.blocks.slice(0, 4).filter((t) => t.id !== 'shield'), CONFIG.blocks.find((t) => t.id === 'shield')];
+  assert.equal(normal.length, 3);
+  for (const t of normal) assert.ok(tank.hp >= t.hp * 3);
+});
+
+test('水母撞一次约扣普通灰块三分之一的血', () => {
+  const ratio = CONFIG.enemies.jelly.blastDamage / CONFIG.blocks[0].hp;
+  assert.ok(Math.abs(ratio - 1 / 3) < 0.03, `实际 ${ratio}`);
+});
+
+test('升级回满血，每级的总输出都高于三个低一级的方块', () => {
+  const g = make();
+  assert.equal(CONFIG.fall.maxLevel, 3);
+  assert.equal(CONFIG.levels.length, 6, '准备好 5 级的数值');
+  const a = put(g, 3, 'laser', 1);
+  a.hp = 5;
+  put(g, 4, 'laser', 1);
+  const c = put(g, 9, 'laser', 1);
+  g.move(c.id, 5);
+  step(g, 1);
+  assert.equal(c.level, 2);
+  assert.equal(c.hp, g._maxHp('laser', 2));
+  assert.deepEqual([g.stats.activated, g.stats.upgraded, g.stats.maxLevel], [0, 1, 2]);
+  const dps = (level) => { const s = g._statsOf({ type: 'laser', level }); return s.damage / s.cooldown; };
+  for (let level = 2; level <= 5; level++) assert.ok(dps(level) > dps(level - 1) * 3, `${level} 级`);
+});
+
+test('怪再多，同一格墙也只有前 3 只在啃，其余排队', () => {
+  const lossWith = (n) => {
+    const g = make();
+    const wall = put(g, 5, 'shield');
+    for (let i = 0; i < n; i++) enemy(g, 'ground', 7 + i * 0.1);
+    step(g, 4);
+    assert.ok(g.enemies.filter((e) => e.biting).length <= CONFIG.enemies.ground.maxBiters);
+    return wall.maxHp - wall.hp;
+  };
+  assert.ok(lossWith(3) > lossWith(1));
+  assert.equal(lossWith(12), lossWith(3));
+});
+
+test('保底：差一块能合成的种类最多白等 3 块，没有输出时只等 1 块', () => {
+  for (const [phase, wait] of [['prep', CONFIG.rescue.pityWait], ['wave', CONFIG.rescue.pityWaitNoAttack]]) {
+    const g = make();
+    g.rng = () => 0.99; // 纯随机的话永远是肉盾
+    g.phase = phase;
+    g.queue = [];
+    put(g, 3, 'laser'); put(g, 4, 'laser');
+    const dealt = Array.from({ length: wait + 1 }, () => { g._deal(); return g.queue.at(-1).type; });
+    assert.deepEqual(dealt, [...Array(wait).fill('shield'), 'laser']);
+  }
+});
+
+test('补给：方块被打掉，下一块更快到；关掉救场则不变', () => {
+  for (const rescue of [true, false]) {
+    const g = make({ rescue });
+    put(g, 5, 'laser').hp = 1;
+    const before = g.dealTimer;
+    g._damageBlock(5, 0, 10);
+    assert.equal(g.dealTimer, before - (rescue ? CONFIG.rescue.supplyPerLoss : 0));
+  }
+});
+
+test('最后防线：基地跌到一半时推回敌人、削血、补满队列，每局只有一次', () => {
+  const g = make();
+  put(g, 6, 'laser');
+  const near = enemy(g, 'jelly', 0.35, { row: 5 });
+  const mid = enemy(g, 'ground', 3);
+  g.queue = [];
+  g.baseHp = CONFIG.base.hp / 2 + 1;
+  step(g, 0.1);
+  assert.ok(near.dead);
+  assert.ok(g.lastStandUsed && g.freezeLeft > 0);
+  assert.ok(mid.x > 7, '推回墙外');
+  assert.equal(mid.hp, mid.maxHp / 2);
+  assert.equal(g.queue.length, 5);
+  enemy(g, 'jelly', 0.35, { row: 5 });
+  g.freezeLeft = 0;
+  step(g, 0.1);
+  assert.equal(g.freezeLeft, 0, '不会再触发');
 });

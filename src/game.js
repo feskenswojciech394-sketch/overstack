@@ -7,7 +7,7 @@ var Game = (() => {
 
   class Game {
     /**
-     * settings: { bag, smash, stash, typeCount }
+     * settings: { bag, smash, stash, rescue, typeCount }
      * rng: 返回 [0,1) 的函数，测试时可换成固定序列
      */
     constructor(config, settings = {}, rng = Math.random) {
@@ -18,6 +18,7 @@ var Game = (() => {
       this.typeById = Object.fromEntries(config.blocks.map((t) => [t.id, t]));
       this.board = new BoardClass({ ...config.grid, ...config.fall, onEvent: (e) => this._onBoardEvent(e) });
 
+      this.levelStats = {};
       this.nextId = 1;
       this.time = 0;
       this.phase = 'prep'; // prep | wave | gap | won | lost
@@ -28,6 +29,7 @@ var Game = (() => {
       this.enemies = [];
       this.shots = [];
       this.freezeLeft = 0;
+      this.lastStandUsed = false;
       this.cooldowns = { move: 0, freeze: 0 };
       this.events = [];
 
@@ -38,7 +40,11 @@ var Game = (() => {
 
       this.stats = {
         placed: 0,
-        activated: 0,
+        activated: 0,                      // 灰块合成 1 级的次数
+        upgraded: 0,                       // 1 级以上继续升级的次数
+        maxLevel: 0,
+        lost: 0,                           // 被打掉的方块
+        lastStandAt: null,                 // 最后防线在第几秒触发
         maxChain: 0,
         drought: { count: 0, type: null }, // 最久等了几块
         waves: [],                         // 每波结束时 { onField, total }
@@ -53,9 +59,16 @@ var Game = (() => {
     get queueFull() { return this.queue.length >= this.cfg.queue.capacity; }
 
     activeCount() {
-      let n = this.board.falling.filter((f) => f.block.active).length;
-      this.board.forEach((b) => { if (b.active) n++; });
-      return n;
+      return this._blocks().filter((b) => b.level > 0).length;
+    }
+
+    /** 场上有没有能打伤敌人的方块 */
+    hasAttackers() {
+      return this._blocks().some((b) => b.level > 0 && this.typeById[b.type].attack !== 'heal');
+    }
+
+    _blocks() {
+      return [...this.board.stacks.flat(), ...this.board.falling.map((f) => f.block)];
     }
 
     /** 当前阶段还剩多少秒；进攻中没有倒计时则返回 null */
@@ -75,8 +88,8 @@ var Game = (() => {
       if (!item) return false;
       if (fromStash) this.stashed = null;
       else this.queue.splice(this.queue.indexOf(item), 1);
-      const hp = this.cfg.blockHp.gray;
-      this.board.drop(col, { id: item.id, type: item.type, active: false, hp, maxHp: hp, timer: 0 });
+      const hp = this._maxHp(item.type, 0);
+      this.board.drop(col, { id: item.id, type: item.type, level: 0, hp, maxHp: hp, timer: 0 });
       this.stats.placed++;
       this.events.push({ type: 'place', col });
       return true;
@@ -124,6 +137,10 @@ var Game = (() => {
       else this._updatePhase(dt);
     }
 
+    _maxHp(type, level) {
+      return Math.round(this.typeById[type].hp * this.cfg.levels[level].hp);
+    }
+
     // ---------- 发牌 ----------
 
     _dealInterval() {
@@ -139,7 +156,24 @@ var Game = (() => {
       this.dealTimer += this._dealInterval();
     }
 
+    /** 保底：等得最久的「想凑的种类」如果等够了，下一块就发它 */
+    _pityType() {
+      if (!this.settings.rescue) return null;
+      const { pityWait, pityWaitNoAttack } = this.cfg.rescue;
+      const isAttack = (id) => this.typeById[id].attack !== 'heal';
+      const desperate = this.phase !== 'prep' && !this.hasAttackers();
+      const due = this.wantedTypes().filter((id) => (this.waiting[id] || 0) >= (desperate && isAttack(id) ? pityWaitNoAttack : pityWait));
+      due.sort((a, b) => (desperate ? isAttack(b) - isAttack(a) : 0) || this.waiting[b] - this.waiting[a]);
+      return due[0] || null;
+    }
+
     _nextType() {
+      const pity = this._pityType();
+      if (pity) {
+        const i = this.pack.indexOf(pity); // 抽牌模式下算作从包里提前抽出
+        if (i >= 0) this.pack.splice(i, 1);
+        return pity;
+      }
       if (!this.settings.bag) return this.types[Math.floor(this.rng() * this.types.length)].id;
       if (!this.pack.length) {
         this.pack = this.types.map((t) => t.id);
@@ -209,7 +243,13 @@ var Game = (() => {
       this._setPhase('wave');
       this.lastSpawnClock = 0;
       const w = this.cfg.waves[this.wave];
-      const spread = (kind, n) => Array.from({ length: n }, (_, i) => ({ kind, at: ((i + this.rng() * 0.8) / n) * w.duration }));
+      // 每一股占用自己那段时间的前 60%，后 40% 是喘息
+      const slot = w.duration / w.bursts;
+      const spread = (kind, n) => Array.from({ length: n }, (_, i) => {
+        const t = ((i + this.rng() * 0.8) / n) * w.bursts;
+        const burst = Math.floor(t);
+        return { kind, at: (burst + (t - burst) * 0.6) * slot };
+      });
       this.toSpawn = [...spread('ground', w.ground), ...spread('jelly', w.jelly)].sort((a, b) => a.at - b.at);
       this.events.push({ type: 'wave', wave: this.wave });
     }
@@ -241,38 +281,67 @@ var Game = (() => {
     }
 
     _enrage() {
-      const over = this.phaseTime - this.cfg.timing.waveMax;
+      const over = this.phaseTime - this.cfg.timing.enrageAfter;
       const last = this.phase === 'wave' && this.wave === this.cfg.waves.length - 1;
       return last && over > 0 ? 1 + over * this.cfg.timing.enrageRate : 1;
     }
 
     _updateEnemies(dt) {
-      for (const e of this.enemies) {
+      // 从最靠前的开始算，好知道自己在这堵墙前排第几
+      const ranks = new Map();
+      const walls = []; // walls[x]：站在第 x 列往左看，第一堵墙在哪列；没有是 -1
+      for (let col = 0; col < this.board.cols; col++) walls[col] = this.board.isBlocked(col) ? col : col ? walls[col - 1] : -1;
+      for (const e of [...this.enemies].sort((a, b) => a.x - b.x)) {
         if (e.dead) continue;
         e.hurt = Math.max(0, e.hurt - dt);
         const c = this.cfg.enemies[e.kind];
-        // 身体所在格（方块可能砸在头上）和前沿所在格
-        const cells = [Math.floor(e.x), Math.floor(e.x - e.radius)];
         if (e.kind === 'jelly') {
+          // 身体所在格（方块可能砸在头上）和前沿所在格
+          const cells = [Math.floor(e.x), Math.floor(e.x - e.radius)];
           const col = cells.find((cc) => this.board.get(cc, e.row));
           if (col !== undefined) { this._jellyBlast(e, col); continue; }
           e.x -= c.speed * dt;
         } else {
-          const col = cells.find((cc) => this.board.isBlocked(cc));
-          e.biting = col !== undefined;
-          if (e.biting) {
-            this._bite(e, col, c, dt);
-          } else {
-            e.biteTimer = 0;
-            e.x -= c.speed * dt;
-          }
+          this._walkOrBite(e, c, walls[Math.min(this.board.cols - 1, Math.floor(e.x))], ranks, dt);
         }
         if (e.x - e.radius <= 0) {
           e.dead = true;
           this.baseHp = Math.max(0, this.baseHp - c.baseDamage);
           this.events.push({ type: 'baseHit', y: e.y });
+          if (this._lastStand()) return;
         }
       }
+    }
+
+    /** 走到墙前停下。最前面 maxBiters 只在啃，后面的排队等位 */
+    _walkOrBite(e, c, wall, ranks, dt) {
+      const rank = ranks.get(wall) || 0;
+      ranks.set(wall, rank + 1);
+      const waiting = Math.max(0, rank - c.maxBiters + 1);
+      const stop = wall < 0 ? -1 : wall + 1 + e.radius + waiting * c.queueGap;
+      if (e.x > stop) e.x = Math.max(stop, e.x - c.speed * dt);
+      e.biting = wall >= 0 && !waiting && e.x <= stop;
+      if (e.biting) this._bite(e, wall, c, dt);
+      else e.biteTimer = 0;
+    }
+
+    /** 最后防线：每局一次，把局面从「马上要输」拉回「还能救」 */
+    _lastStand() {
+      const { hpRatio, pushBack, stun, cut } = this.cfg.rescue.lastStand;
+      if (!this.settings.rescue || this.lastStandUsed || this.baseHp <= 0 || this.baseHp > this.cfg.base.hp * hpRatio) return false;
+      this.lastStandUsed = true;
+      this.stats.lastStandAt = this.time;
+      let front = this.board.cols - 1;
+      while (front >= 0 && !this.board.isBlocked(front)) front--;
+      for (const e of this.enemies) {
+        e.x = Math.max(e.x, Math.min(this.board.cols + 0.7, Math.max(e.x + pushBack, front + 1.5)));
+        e.biting = false;
+        e.hp *= 1 - cut;
+      }
+      this.freezeLeft = Math.max(this.freezeLeft, stun);
+      while (!this.queueFull) this._deal();
+      this.events.push({ type: 'lastStand' });
+      return true;
     }
 
     _bite(e, col, c, dt) {
@@ -295,6 +364,8 @@ var Game = (() => {
       b.hurt = 0.15;
       if (b.hp > 0) return;
       this.board.remove(col, row);
+      this.stats.lost++;
+      if (this.settings.rescue && !this.queueFull) this.dealTimer -= this.cfg.rescue.supplyPerLoss;
       this.events.push({ type: 'blockBreak', col, row, block: b });
     }
 
@@ -323,12 +394,29 @@ var Game = (() => {
     _updateBlocks(dt) {
       this.board.forEach((b, col, row) => {
         if (b.hurt > 0) b.hurt -= dt;
-        if (!b.active) return;
+        if (!b.level) return;
         b.timer = Math.max(0, b.timer - dt);
         if (b.timer > 0) return;
-        const t = this.typeById[b.type];
-        if (this._act(t, col, row)) b.timer = t.cooldown;
+        const t = this._statsOf(b);
+        b.timer = this._act(t, col, row) ? t.cooldown : 0.1; // 没目标时隔一小会儿再找
       });
+    }
+
+    /** 方块在当前等级下的实际数值 */
+    _statsOf(b) {
+      const key = b.type + b.level;
+      if (!this.levelStats[key]) {
+        const t = this.typeById[b.type];
+        const lv = this.cfg.levels[b.level];
+        this.levelStats[key] = {
+          ...t,
+          cooldown: t.cooldown / lv.speed,
+          damage: t.damage * lv.power,
+          amount: t.amount * lv.power,
+          range: t.attack === 'heal' ? t.range : t.range + lv.range, // 修复始终只管周围一圈
+        };
+      }
+      return this.levelStats[key];
     }
 
     /** 执行一次攻击或修复；没有目标返回 false，不进入冷却 */
@@ -389,10 +477,11 @@ var Game = (() => {
 
     _onBoardEvent(e) {
       if (e.type === 'merge') {
-        e.block.maxHp = this.cfg.blockHp.active;
+        e.block.maxHp = this._maxHp(e.block.type, e.level);
         e.block.hp = e.block.maxHp;
         e.block.timer = 0;
-        this.stats.activated++;
+        this.stats[e.level === 1 ? 'activated' : 'upgraded']++;
+        this.stats.maxLevel = Math.max(this.stats.maxLevel, e.level);
         this.stats.maxChain = Math.max(this.stats.maxChain, e.chain);
         this.events.push({ ...e, color: this.typeById[e.block.type].color });
       } else if (e.type === 'land') {

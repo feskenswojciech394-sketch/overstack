@@ -7,43 +7,55 @@ const CONFIG = require('../config.js');
 const Game = require('../src/game.js');
 const Bot = require('./bot.js');
 
-function run(settings, botOpts) {
-  const g = new Game(CONFIG, settings);
+function run(settings, botOpts, config) {
+  const g = new Game(config, settings);
   const bot = botOpts && new Bot(g, botOpts);
+  const dt = 1 / 30;
+  g.powerless = 0;    // 有敌人、但没有任何能输出的方块，累计秒数
+  g.criticalAt = null; // 基地第一次跌到一半以下
   while (!g.over && g.time < 900) {
-    if (bot) bot.update(1 / 30);
-    g.update(1 / 30);
+    if (bot) bot.update(dt);
+    g.update(dt);
     g.events.length = 0;
+    if (g.enemies.length && !g.hasAttackers()) g.powerless += dt;
+    if (g.criticalAt === null && g.baseHp <= config.base.hp / 2) g.criticalAt = g.time;
   }
   return g;
 }
 
 const n = Number(process.argv[2]) || 200;
-const off = { bag: false, smash: false, stash: false, typeCount: 4 };
+const base = { ...CONFIG.defaults };
+const normal = { delay: 1.2 };
 const cases = [
-  ['什么都不放', off, null],
-  ['4 种 慢手(2.2s)', off, { delay: 2.2 }],
-  ['4 种 普通(1.2s)', off, { delay: 1.2 }],
-  ['4 种 + 抽牌', { ...off, bag: true }, { delay: 1.2 }],
-  ['4 种 + 砸怪', { ...off, smash: true }, { delay: 1.2 }],
-  ['10 种 普通', { ...off, typeCount: 10 }, { delay: 1.2 }],
-  ['10 种 + 抽牌', { ...off, typeCount: 10, bag: true }, { delay: 1.2 }],
+  ['什么都不放', base, null],
+  ['4 种 慢手(2.5s)', base, { delay: 2.5 }],
+  ['4 种 普通(1.2s)', base, normal],
+  ['4 种 关救场', { ...base, rescue: false }, normal],
+  ['4 种 + 抽牌', { ...base, bag: true }, normal],
+  ['4 种 + 砸怪', { ...base, smash: true }, normal],
+  ['10 种 普通', { ...base, typeCount: 10 }, normal],
+  ['10 种 关救场', { ...base, typeCount: 10, rescue: false }, normal],
 ];
 const avg = (a) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : '-');
+const pct = (a, b) => (b.length ? `${Math.round((a.length / b.length) * 100)}%` : '-');
 function report([name, settings, bot]) {
-  const gs = Array.from({ length: n }, () => run(settings, bot));
+  const gs = Array.from({ length: n }, () => run(settings, bot, CONFIG));
   const won = gs.filter((g) => g.phase === 'won');
+  const lost = gs.filter((g) => g.phase === 'lost');
+  const critical = gs.filter((g) => g.criticalAt !== null);
   return [
-    name.padEnd(18),
-    `胜率 ${Math.round((won.length / n) * 100)}%`,
-    `胜局时长 ${avg(won.map((g) => g.time))}s(最长 ${won.length ? Math.max(...won.map((g) => g.time)).toFixed(0) : '-'})`,
-    `败局时长 ${avg(gs.filter((g) => g.phase === 'lost').map((g) => g.time))}s`,
-    `胜局剩余血 ${avg(won.map((g) => g.baseHp))}`,
-    `放置 ${avg(gs.map((g) => g.stats.placed))}`,
-    `激活 ${avg(gs.map((g) => g.stats.activated))}`,
-    `最大连锁 ${avg(gs.map((g) => g.stats.maxChain))}`,
+    name.padEnd(14),
+    `胜率 ${pct(won, gs)}`,
+    `危急过 ${pct(critical, gs)}`,
+    `危急后翻盘 ${pct(critical.filter((g) => g.phase === 'won'), critical)}`,
+    `危急到输 ${avg(lost.map((g) => g.time - g.criticalAt))}s`,
+    `没输出 ${avg(gs.map((g) => g.powerless))}s`,
+    `胜局 ${avg(won.map((g) => g.time))}s 败局 ${avg(lost.map((g) => g.time))}s`,
+    `败在第 ${[1, 2, 3, 4, 5].map((w) => lost.filter((g) => g.wave + 1 === w).length).join('/')} 波`,
+    `放 ${avg(gs.map((g) => g.stats.placed))} 损 ${avg(gs.map((g) => g.stats.lost))}`,
+    `激活 ${avg(gs.map((g) => g.stats.activated))} 升级 ${avg(gs.map((g) => g.stats.upgraded))} 最高级 ${avg(gs.map((g) => g.stats.maxLevel))}`,
+    `连锁 ${avg(gs.map((g) => g.stats.maxChain))}`,
     `最久等 ${avg(gs.map((g) => g.stats.drought.count))}`,
-    `每波场上 ${[0, 1, 2, 3, 4].map((i) => avg(gs.filter((g) => g.stats.waves[i]).map((g) => g.stats.waves[i].onField))).join('/')}`,
   ].join('  ');
 }
 

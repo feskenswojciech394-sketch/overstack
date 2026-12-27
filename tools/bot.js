@@ -25,12 +25,12 @@ module.exports = class Bot {
     const p = board.preview(col, type);
     if (!p) return null;
     if (p.merge) return 100 + col * 0.1;
-    const same = (c, r) => { const b = board.get(c, r); return b && !b.active && b.type === type; };
+    const same = (c, r) => { const b = board.get(c, r); return b && !b.level && b.type === type; };
     let s = -p.row * 1.5 + col * 0.1;
     if (same(col, p.row - 1)) s += 6;
     for (const d of [-1, 1]) if (same(col + d, p.row)) s += 6;
     const under = board.get(col, p.row - 1);
-    if (under && !under.active && !same(col, p.row - 1)) s -= 2; // 压住别的灰块
+    if (under && !under.level && !same(col, p.row - 1)) s -= 2; // 压住别的灰块
     if (p.row >= 5) s -= 20;
     if (wave < 0 && this.game.queue.length < 3) s -= 1;
     return s;

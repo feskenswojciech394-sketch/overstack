@@ -25,6 +25,7 @@ var Sound = (() => {
     blast: () => tone(220, 0.3, { type: 'sawtooth', to: 40 }),
     blockBreak: () => tone(300, 0.14, { type: 'square', vol: 0.05, to: 90 }),
     baseHit: () => tone(110, 0.4, { type: 'square', vol: 0.12, to: 50 }),
+    lastStand: () => { tone(90, 0.7, { type: 'sawtooth', to: 700 }); tone(700, 0.6, { type: 'triangle', delay: 0.6, to: 900 }); },
     freeze: () => tone(1400, 0.5, { to: 500 }),
     won: () => [0, 4, 7, 12].forEach((n, i) => tone(392 * 2 ** (n / 12), 0.35, { type: 'triangle', delay: i * 0.13 })),
     lost: () => [0, -3, -7].forEach((n, i) => tone(262 * 2 ** (n / 12), 0.4, { type: 'triangle', delay: i * 0.2 })),

@@ -24,12 +24,12 @@
   function loadSettings() {
     try {
       const s = { ...CONFIG.defaults, ...JSON.parse(localStorage.getItem('overstack.settings') || '{}') };
-      return { bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, typeCount: s.typeCount === 10 ? 10 : 4 };
+      return { bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, typeCount: s.typeCount === 10 ? 10 : 4 };
     } catch { return { ...CONFIG.defaults }; }
   }
   function describe(s) {
     const on = [s.bag && '抽牌发放', s.smash && '砸怪', s.stash && '暂存格'].filter(Boolean);
-    return `${s.typeCount} 种方块 · ${on.length ? on.join('、') : '开关全关'}`;
+    return `${s.typeCount} 种方块 · 救场${s.rescue ? '开' : '关'}${on.map((x) => ` · ${x}`).join('')}`;
   }
 
   let settingsBack = null; // 从哪个界面进来的，取消时回去
@@ -40,6 +40,7 @@
     $('set-bag').checked = settings.bag;
     $('set-smash').checked = settings.smash;
     $('set-stash').checked = settings.stash;
+    $('set-rescue').checked = settings.rescue;
     $(`types-${settings.typeCount}`).checked = true;
     $('settings-ok').textContent = started && !game.over ? '保存并重开' : '保存';
     $('settings').hidden = false;
@@ -53,6 +54,7 @@
     e.preventDefault();
     settings = {
       bag: $('set-bag').checked, smash: $('set-smash').checked, stash: $('set-stash').checked,
+      rescue: $('set-rescue').checked,
       typeCount: $('types-10').checked ? 10 : 4,
     };
     try { localStorage.setItem('overstack.settings', JSON.stringify(settings)); } catch { /* 存不了就只管这一次 */ }
@@ -118,7 +120,11 @@
     $('result-title').textContent = won ? '守住了' : `第 ${game.wave + 1} 波失守`;
     $('result-sub').textContent = `用时 ${clock(game.time)} · 基地剩余 ${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}`;
     const drought = s.drought.count ? `${s.drought.count} 块（${typeById[s.drought.type].name}）` : '没等过';
-    const rows = [['放置数', s.placed], ['激活数', s.activated], ['最大连锁', s.maxChain], ['最久没等到想凑的', drought]];
+    const rows = [
+      ['放置数', s.placed], ['激活数', s.activated],
+      ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
+      ['最久没等到想凑的', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
+    ];
     $('result-stats').replaceChildren(...rows.map(([k, v]) => {
       const div = document.createElement('div');
       div.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v }));
@@ -149,7 +155,7 @@
     app.style.height = `${h}px`;
     app.style.setProperty('--vw', `${vw}px`);
     app.style.setProperty('--left', `${Math.round(Math.min(104, Math.max(58, w * 0.09)))}px`);
-    app.style.setProperty('--right', `${Math.round(Math.min(168, Math.max(98, w * 0.155)))}px`);
+    app.style.setProperty('--right', `${Math.round(Math.min(104, Math.max(58, w * 0.09)))}px`);
     $('stash').hidden = !game.settings.stash;
     const stage = $('stage');
     renderer.resize(stage.clientWidth, stage.clientHeight, Math.min(2, window.devicePixelRatio || 1));
@@ -300,7 +306,7 @@
       const li = document.createElement('li');
       const c = Object.assign(document.createElement('canvas'), { width: 72, height: 72 });
       Renderer.drawIcon(c, t);
-      li.append(c, t.name);
+      li.append(c, t.attack === 'heal' ? `${t.name}（血厚，激活后修复周围）` : t.attack === 'missile' ? `${t.name}（只打空中）` : t.name);
       return li;
     }));
   }
@@ -368,7 +374,7 @@
     const view = {
       aim: aimCol === null || (move && (!picked || picked.col === aimCol)) ? null : { col: aimCol },
       type: picked ? picked.block.type : sourceType(),
-      active: picked ? picked.block.active : false,
+      level: picked ? picked.block.level : 0,
       picked: picked ? move.blockId : null,
       moving: !!move,
     };

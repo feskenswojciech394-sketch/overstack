@@ -107,8 +107,8 @@ var Renderer = (() => {
 
     // ---------- 贴图 ----------
 
-    sprite(typeId, active) {
-      const key = typeId + active;
+    sprite(typeId, level) {
+      const key = typeId + level;
       if (this.sprites.has(key)) return this.sprites.get(key);
       const t = this.types[typeId];
       const px = this.s * this.dpr;
@@ -118,28 +118,45 @@ var Renderer = (() => {
       const mid = c.width / 2;
       const half = px * 0.46;
       const body = () => { ctx.beginPath(); ctx.roundRect(mid - half, mid - half, half * 2, half * 2, px * 0.14); };
-      if (active) {
+      const tank = t.attack === 'heal'; // 肉盾画双层框，一眼看出是硬的
+      const innerFrame = (color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = px * 0.05;
+        ctx.beginPath();
+        ctx.roundRect(mid - half * 0.74, mid - half * 0.74, half * 1.48, half * 1.48, px * 0.05);
+        ctx.stroke();
+      };
+      if (level > 0) {
         ctx.shadowColor = t.color;
-        ctx.shadowBlur = px * 0.3;
+        ctx.shadowBlur = px * (0.2 + 0.08 * Math.min(3, level));
         ctx.fillStyle = t.color;
         body(); ctx.fill();
         ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(13,10,28,.8)';
+        ctx.fillStyle = `rgba(13,10,28,${Math.max(0.4, 0.95 - level * 0.15)})`; // 等级越高底色越亮
         ctx.beginPath();
         ctx.roundRect(mid - half * 0.86, mid - half * 0.86, half * 1.72, half * 1.72, px * 0.09);
         ctx.fill();
+        if (tank) innerFrame(t.color);
         ctx.shadowBlur = px * 0.22;
         ctx.fillStyle = t.color;
         drawShape(ctx, t.shape, mid, mid, px * 0.25);
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(255,255,255,.45)';
         drawShape(ctx, t.shape, mid, mid, px * 0.13);
+        // 左上角起的白点数就是等级
+        ctx.fillStyle = '#fff';
+        for (let i = 0; i < level; i++) {
+          ctx.beginPath();
+          ctx.arc(mid - half * 0.62 + i * px * 0.14, mid - half * 0.66, px * 0.052, 0, TAU);
+          ctx.fill();
+        }
       } else {
         ctx.fillStyle = '#34324a';
         body(); ctx.fill();
         ctx.lineWidth = px * 0.035;
         ctx.strokeStyle = '#5b5874';
         ctx.stroke();
+        if (tank) innerFrame('#8582a0');
         ctx.fillStyle = '#a5a2bb';
         drawShape(ctx, t.shape, mid, mid, px * 0.25);
       }
@@ -169,19 +186,24 @@ var Renderer = (() => {
             add(0.4, { kind: 'ring', x: e.x, y: e.y, range: 1, color: '#ff7ae0' });
             burst(e.x, e.y, '#ff7ae0', 14, 4.5);
             break;
-          case 'blockBreak': burst(e.col + 0.5, e.row + 0.5, e.block.active ? this.types[e.block.type].color : '#8a87a3', 10, 3); break;
+          case 'blockBreak': burst(e.col + 0.5, e.row + 0.5, e.block.level ? this.types[e.block.type].color : '#8a87a3', 10, 3); break;
           case 'baseHit': add(0.5, { kind: 'baseHit' }); break;
           case 'merge': {
             const x = e.col + 0.5;
             const y = e.row + 0.5;
-            for (const c of e.consumed) add(0.22, { kind: 'pull', x: c.col + 0.5, y: c.row + 0.5, tx: x, ty: y, type: e.block.type });
+            for (const c of e.consumed) add(0.22, { kind: 'pull', x: c.col + 0.5, y: c.row + 0.5, tx: x, ty: y, type: e.block.type, level: e.level });
             add(0.45, { kind: 'ring', x, y, range: 1.3, color: e.color });
             burst(x, y, e.color, 12, 4);
             if (e.chain > 1) add(1.3, { kind: 'text', x, y: y + 0.6, text: `连锁 ×${e.chain}`, color: e.color, size: 0.6 + e.chain * 0.12 });
+            else if (e.level > 1) add(1, { kind: 'text', x, y: y + 0.6, text: `升到 ${e.level} 级`, color: e.color, size: 0.55 });
             else if (e.air) add(0.9, { kind: 'text', x, y: y + 0.6, text: '空中合成', color: e.color, size: 0.45 });
             break;
           }
-          case 'wave': this.banner = { text: `第 ${e.wave + 1} 波`, age: 0 }; break;
+          case 'wave': this.banner = { text: `警报 · 第 ${e.wave + 1} 波来袭`, color: 'rgba(200,24,48,.85)', age: 0 }; break;
+          case 'lastStand':
+            this.banner = { text: '最后防线启动！敌人被推回，队列已补满', color: 'rgba(28,110,190,.9)', age: 0 };
+            add(0.8, { kind: 'ring', x: -0.5, y: 3, range: 12, color: '#bfe6ff' });
+            break;
         }
       }
       if (this.fx.length > 400) this.fx.splice(0, this.fx.length - 400);
@@ -189,7 +211,7 @@ var Renderer = (() => {
 
     // ---------- 逐帧 ----------
 
-    /** view: { aim: {col}|null, type, active, picked: blockId|null, moving } */
+    /** view: { aim: {col}|null, type, level, picked: blockId|null, moving } */
     draw(game, view, dt) {
       const { ctx, s } = this;
       this.clock += dt;
@@ -250,6 +272,12 @@ var Renderer = (() => {
         ctx.globalAlpha = 1;
         ctx.beginPath(); ctx.roundRect(x, ground - h, w, h, s * 0.16); ctx.fill();
       }
+      // 最后防线还没用掉时，标出触发的血量线
+      if (game.settings.rescue && !game.lastStandUsed) {
+        const ly = ground - (ground - top) * this.cfg.rescue.lastStand.hpRatio;
+        ctx.fillStyle = '#3b9bf0';
+        ctx.fillRect(x - s * 0.1, ly - s * 0.04, w + s * 0.2, s * 0.08);
+      }
     }
 
     _block(b, col, y) {
@@ -257,7 +285,7 @@ var Renderer = (() => {
       const size = s * 1.7;
       const cx = this.X(col + 0.5);
       const cy = this.Y(y + 0.5);
-      ctx.drawImage(this.sprite(b.type, b.active), cx - size / 2, cy - size / 2, size, size);
+      ctx.drawImage(this.sprite(b.type, b.level), cx - size / 2, cy - size / 2, size, size);
       if (b.hurt > 0) {
         ctx.fillStyle = 'rgba(255,255,255,.35)';
         ctx.fillRect(cx - s * 0.46, cy - s * 0.46, s * 0.92, s * 0.92);
@@ -282,10 +310,10 @@ var Renderer = (() => {
       ctx.fillStyle = ok ? 'rgba(255,255,255,.1)' : 'rgba(255,77,94,.22)';
       ctx.fillRect(this.X(col), this.Y(rows), s, rows * s);
       if (!ok || !view.type) return;
-      const p = view.active ? { row: game.board.columnCount(col), merge: false } : game.board.preview(col, view.type);
+      const p = game.board.preview(col, view.type, view.level);
       ctx.globalAlpha = p.merge ? 0.75 : 0.5;
       const size = s * 1.7;
-      ctx.drawImage(this.sprite(view.type, view.active || p.merge), this.X(col + 0.5) - size / 2, this.Y(p.row + 0.5) - size / 2, size, size);
+      ctx.drawImage(this.sprite(view.type, view.level + (p.merge ? 1 : 0)), this.X(col + 0.5) - size / 2, this.Y(p.row + 0.5) - size / 2, size, size);
       ctx.globalAlpha = 1;
     }
 
@@ -372,7 +400,7 @@ var Renderer = (() => {
           const size = s * 1.7 * (1 - k * 0.6);
           const x = f.x + (f.tx - f.x) * k;
           const y = f.y + (f.ty - f.y) * k;
-          ctx.drawImage(this.sprite(f.type, true), this.X(x) - size / 2, this.Y(y) - size / 2, size, size);
+          ctx.drawImage(this.sprite(f.type, f.level), this.X(x) - size / 2, this.Y(y) - size / 2, size, size);
         } else if (f.kind === 'baseHit') {
           ctx.fillStyle = 'rgba(255,77,94,.6)';
           ctx.fillRect(0, 0, s * 1.05, this.h);
@@ -407,10 +435,10 @@ var Renderer = (() => {
       const a = this.banner.age;
       if (a > 2) { this.banner = null; return; }
       ctx.globalAlpha = Math.min(1, (2 - a) * 2);
-      ctx.fillStyle = 'rgba(200,24,48,.85)';
+      ctx.fillStyle = this.banner.color;
       const y = this.Y(6.4);
       ctx.fillRect(this.X(0), y - s * 0.45, this.cfg.grid.cols * s, s * 0.9);
-      this._text(`警报 · ${this.banner.text}来袭`, this.X(this.cfg.grid.cols / 2), y, s * 0.55, '#fff');
+      this._text(this.banner.text, this.X(this.cfg.grid.cols / 2), y, s * 0.55, '#fff');
       ctx.globalAlpha = 1;
     }
   }
