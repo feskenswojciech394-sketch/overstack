@@ -569,3 +569,23 @@ test('落定后场上不残留可合成的一组（随机压力测试）', () =>
     }
   }
 });
+
+test('粘着黏液的方块不合成；黏液干了自动检查一次；带着黏液落下的也一样', () => {
+  const { board, merges, drop } = setup('aa..');
+  board.get(1, 0).goo = 1;
+  drop(2, 'a');
+  board.settle();
+  assert.equal(merges().length, 0);
+  assert.equal(board.preview(2, 'a').merge, false);
+  for (let i = 0; i < 70; i++) board.update(1 / 60);
+  assert.equal(merges().length, 1);
+  assert.equal(show(board).replace(/\./g, ''), 'A');
+
+  const b = setup('aa..');
+  assert.deepEqual([b.board.preview(2, 'a', 0, 3).merge, b.board.preview(2, 'a').merge], [false, true]);
+  b.drop(2, 'a').goo = 2;
+  for (let i = 0; i < 90; i++) b.board.update(1 / 60);
+  assert.equal(b.merges().length, 0, '落地了还粘着');
+  for (let i = 0; i < 60; i++) b.board.update(1 / 60);
+  assert.equal(b.merges().length, 1);
+});

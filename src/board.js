@@ -16,6 +16,7 @@
  *    （三格相连时，总有一格同时挨着另外两格）。
  *  - 升级不会超过 maxLevel：升两级会超时，退到下一档；到顶就不再合成。
  *  - 空中吸附对所有正在下落的方块生效，只和已落定的方块配对。合成后继续往下落。
+ *  - 粘着黏液的方块（goo > 0，还剩几秒）不参与合成，黏液干了自动再检查一次。
  *  - 连锁数：直接触发的合成是 1；由那次合成引起的（塌落或接着升级）是 2，依此类推。
  */
 var Board = (() => {
@@ -78,9 +79,10 @@ var Board = (() => {
     }
 
     /** 预测把一个方块投到这一列会停在哪、会不会合成；会的话附上是哪一档（tier） */
-    preview(col, type, level = 0) {
+    preview(col, type, level = 0, goo = 0) {
       if (!this.canDrop(col)) return null;
       const height = this.columnCount(col);
+      if (goo > 0) return { col, row: height, merge: false, air: false, tier: null };
       for (let row = this.rows - 1; row > height; row--) {
         const group = this._group(col, row, type, level);
         if (group) return { col, row, merge: true, air: true, tier: this._tier(group.length, level) };
@@ -106,6 +108,7 @@ var Board = (() => {
     }
 
     update(dt) {
+      this._dryGoo(dt);
       const landed = this._advance(dt);
       for (const l of landed) this.onEvent({ type: 'land', ...l });
       // 玩家投下的先结算，保证合成位置是「最后落下的那格」
@@ -140,7 +143,7 @@ var Board = (() => {
           const c = cells[i].col + dx;
           const r = cells[i].row + dy;
           const b = this.get(c, r);
-          if (!b || b.type !== type || b.level !== level || cells.some((o) => o.col === c && o.row === r)) continue;
+          if (!b || b.goo > 0 || b.type !== type || b.level !== level || cells.some((o) => o.col === c && o.row === r)) continue;
           cells.push({ col: c, row: r });
         }
       }
@@ -163,6 +166,19 @@ var Board = (() => {
       return sorted.reduce((best, c) => (score(c) > score(best) + EPS ? c : best));
     }
 
+    /** 黏液慢慢干；干了的方块排队检查能不能合成 */
+    _dryGoo(dt) {
+      const dry = (b) => {
+        if (!(b.goo > 0)) return;
+        b.goo -= dt;
+        if (b.goo > 1e-9) return;
+        b.goo = 0;
+        this.pending.push({ block: b, chain: 0, hold: 0 });
+      };
+      this.forEach(dry);
+      for (const f of this.falling) dry(f.block);
+    }
+
     /** 推进所有空中方块，返回这一步落定的 */
     _advance(dt) {
       const landed = [];
@@ -179,7 +195,7 @@ var Board = (() => {
           const speed = f.kind === 'drop' ? this.dropSpeed : this.collapseSpeed;
           const target = Math.max(floor, f.y - speed * move);
 
-          if (f.hold <= 0 && this._snapInAir(f, target)) {
+          if (f.hold <= 0 && !(f.block.goo > 0) && this._snapInAir(f, target)) {
             below = f;
             continue;
           }
@@ -216,7 +232,7 @@ var Board = (() => {
     /** 检查一个已落定的方块能否合成。inPlace 为真时合成在它自己那格，否则取居中的那格 */
     _mergeAt(block, inPlace, tags) {
       const at = this.find(block.id);
-      const group = at && this._group(at.col, at.row, block.type, block.level);
+      const group = at && !(block.goo > 0) && this._group(at.col, at.row, block.type, block.level);
       if (!group) return false;
       const keep = inPlace ? at : this._middle(group);
       const reach = this._group(keep.col, keep.row, block.type, block.level);

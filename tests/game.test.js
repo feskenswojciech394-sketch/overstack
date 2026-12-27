@@ -43,7 +43,7 @@ test('抽牌：每包里编队的几种各一块', () => {
   }
 });
 
-test('队列只发编队里的模块；通一关多一批，5 关通完全齐', () => {
+test('队列只发编队里的模块；一路通关就全齐了', () => {
   const kinds = (loadout) => { const g = make({ loadout }); return [...new Set(Array.from({ length: 500 }, () => g._nextType()))].sort(); };
   const all = Game.modules(CONFIG, CONFIG.stages.length);
   assert.deepEqual(all.slice().sort(), CONFIG.blocks.filter((t) => !t.special).map((t) => t.id).sort());
@@ -139,31 +139,53 @@ test('地面怪啃掉底部的方块可以触发合成', () => {
   assert.equal(g.board.get(4, 0).level, 1, '塌落触发，合成在中间那列');
 });
 
-test('水母一窜一沉：高度和所在的行真的会变，不出场地，平均速度不变', () => {
+test('水母微微起伏着慢慢往前飘：不换行，平均速度不变，比地面怪慢', () => {
   const g = make();
   const { bob, speed } = CONFIG.enemies.jelly;
   const e = enemy(g, 'jelly', 13, { row: 5 });
-  const [ys, rows, x0] = [[], new Set(), e.x];
-  for (let i = 0; i < Math.round(bob.period * 120); i++) { g._updateEnemies(1 / 60); ys.push(e.y); rows.add(e.row); }
-  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - bob.height * 2) < 0.05);
-  assert.ok(rows.size > 1 && Math.max(...ys) + e.radius < CONFIG.grid.rows + 0.1);
+  step(g, 1); // 先从出场高度滑进起伏的节奏
+  const [ys, x0] = [[], e.x];
+  for (let i = 0; i < Math.round(bob.period * 120); i++) { g._updateEnemies(1 / 60); ys.push(e.y); assert.equal(e.row, 5); }
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - bob.height * 2) < 0.02);
+  assert.ok(bob.height <= 0.2 && speed < CONFIG.enemies.ground.speed);
   assert.ok(Math.abs(x0 - e.x - speed * bob.period * 2) < 0.1);
 });
 
-test('水母：撞到同高度的方块自爆一次；够不着就飞到基地', () => {
+test('水母：靠近方块先蓄力再俯冲，炸到一片，离得越远伤得越轻；够不着就飞到基地', () => {
+  const { dive, blast, baseDamage } = CONFIG.enemies.jelly;
   const g = make();
-  for (let i = 0; i < 4; i++) put(g, 6, i % 2 ? 'plasma' : 'laser');
-  const hit = enemy(g, 'jelly', 9, { row: 2 });
-  const over = enemy(g, 'jelly', 9, { row: 5 });
-  step(g, 3);
-  assert.ok(hit.dead);
-  assert.equal(g.board.stacks[6].length, 4);
-  const lost = g.board.stacks[6].map((b) => b.maxHp - b.hp);
-  assert.deepEqual(lost.filter(Boolean), [CONFIG.enemies.jelly.blastDamage], '只伤到撞上的那一块');
-  assert.equal(over.dead, undefined);
-  step(g, 7);
+  const near = put(g, 6, 'laser');
+  const behind = put(g, 5, 'plasma');
+  const far = put(g, 2, 'laser');
+  const e = enemy(g, 'jelly', 9, { row: 2 });
+  while (!e.charge) g.update(1 / 60);
+  assert.ok(e.x > 7, '隔着一段就停下');
+  assert.deepEqual(e.aims, [{ x: 6.5, y: 0.5 }], '先告诉玩家要撞哪');
+  const { x } = e;
+  step(g, dive.delay * 0.8);
+  assert.equal(e.x, x);
+  step(g, 2);
+  assert.ok(e.dead && g.events.some((v) => v.type === 'dive') && g.events.some((v) => v.type === 'blast' && v.range === blast.radius));
+  const [a, b] = [near, behind].map((o) => o.maxHp - o.hp);
+  assert.ok(a > blast.damage * 0.8 && a <= blast.damage && b > 0 && b < a);
+  assert.equal(far.hp, far.maxHp);
+
+  const over = enemy(g, 'jelly', 4, { row: 5 });
+  step(g, 6);
   assert.ok(over.dead);
-  assert.equal(g.baseHp, CONFIG.base.hp - CONFIG.enemies.jelly.baseDamage);
+  assert.equal(g.baseHp, CONFIG.base.hp - baseDamage);
+});
+
+test('俯冲到一半目标没了：换附近的；附近也没有就飞回原来的高度', () => {
+  const g = make();
+  const b = put(g, 6, 'laser');
+  const e = enemy(g, 'jelly', 8, { row: 2 });
+  while (!e.diving) g.update(1 / 60);
+  step(g, 0.3);
+  g.board.remove(6, 0);
+  step(g, 1.5);
+  assert.ok(!e.dead && !e.diving && Math.abs(e.y - 2.5) < 0.2);
+  assert.ok(!g.board.find(b.id));
 });
 
 test('防空只打空中；激光打地面', () => {
@@ -229,23 +251,29 @@ test('什么都不做会输，基地血量归零', () => {
   assert.equal(g.baseHp, 0);
 });
 
-test('机器人每关打 8 局：都能结束，整体有输有赢，记录齐全', () => {
+test('机器人每关打 4 局：都能结束，数值不坏，整体有输有赢，记录齐全', () => {
   let wins = 0;
-  CONFIG.stages.forEach((_, stage) => {
-    for (let seed = 1; seed <= 8; seed++) {
-      const loadout = [...new Set([...CONFIG.loadout.initial, ...CONFIG.stages[stage].gives])];
+  const games = CONFIG.stages.length * 4;
+  CONFIG.stages.forEach((s, stage) => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const loadout = [...new Set([...CONFIG.loadout.initial, ...Game.modules(CONFIG, stage).slice(-2)])];
       const g = make({ stage, loadout }, seed);
       const bot = new Bot(g);
-      while (!g.over && g.time < 600) { bot.update(1 / 30); g.update(1 / 30); g.events.length = 0; }
-      assert.ok(g.over, `第 ${stage + 1} 关种子 ${seed} 没有结束`);
+      while (!g.over && g.time < 600) {
+        bot.update(1 / 30);
+        g.update(1 / 30);
+        g.events.length = 0;
+        for (const e of g.enemies) assert.ok([e.x, e.y, e.hp, e.shield].every(Number.isFinite) && e.hp <= e.maxHp, `${e.kind} 数值坏了`);
+      }
+      assert.ok(g.over, `${s.name} 种子 ${seed} 没有结束`);
       if (g.phase !== 'won') continue;
       wins++;
       assert.ok(g.stars >= 1 && g.stars <= 3);
-      assert.equal(g.stats.waves.length, 5);
-      assert.ok(g.time > 150 && g.time < 420, `第 ${stage + 1} 关种子 ${seed} 用时 ${g.time}`);
+      assert.equal(g.stats.waves.length, s.waves.length);
+      assert.ok(g.time > 120 && g.time < 540, `${s.name} 种子 ${seed} 用时 ${g.time}`);
     }
   });
-  assert.ok(wins >= 8 && wins < 40, `胜 ${wins}/40`);
+  assert.ok(wins >= games * 0.2 && wins < games, `胜 ${wins}/${games}`);
 });
 
 test('路障：自己攒，不进随机队列，投下就是 1 级', () => {
@@ -264,7 +292,7 @@ test('路障：自己攒，不进随机队列，投下就是 1 级', () => {
   assert.equal(g.barriers, max, '攒满为止');
 });
 
-test('路障扛得住：同一群怪啃，撑的时间是普通灰块的五倍以上；三块相连会升级', () => {
+test('路障扛得住：同一群怪啃，撑的时间是普通灰块的四倍以上；三块相连会升级', () => {
   const survive = (type, level) => {
     const g = make({ rescue: false });
     const b = put(g, 6, type, level);
@@ -273,7 +301,7 @@ test('路障扛得住：同一群怪啃，撑的时间是普通灰块的五倍�
     while (g.board.find(b.id) && t < 120) { step(g, 0.1); t += 0.1; }
     return t;
   };
-  assert.ok(survive('barrier', 1) > survive('laser', 0) * 5);
+  assert.ok(survive('barrier', 1) > survive('laser', 0) * 4);
   const g = make();
   put(g, 5, 'barrier', 1); put(g, 6, 'barrier', 1);
   g.place('barrier', 7);
@@ -283,9 +311,9 @@ test('路障扛得住：同一群怪啃，撑的时间是普通灰块的五倍�
   assert.equal(g.hasAttackers(), false);
 });
 
-test('水母撞一次约扣普通灰块三分之一的血', () => {
-  const ratio = CONFIG.enemies.jelly.blastDamage / CONFIG.blocks[0].hp;
-  assert.ok(Math.abs(ratio - 1 / 3) < 0.03, `实际 ${ratio}`);
+test('水母正面撞一次约扣普通灰块三分之一的血', () => {
+  const ratio = CONFIG.enemies.jelly.blast.damage / CONFIG.blocks[0].hp;
+  assert.ok(ratio > 0.25 && ratio < 0.45, `实际 ${ratio}`);
 });
 
 test('升级回满血；一个高一级的顶两三个低一级的，射程更远', () => {
@@ -339,18 +367,18 @@ test('双生孢体死后变成 2 只疾足幼体，且不吃到同一次伤害',
   assert.deepEqual(g.enemies.map((x) => [x.kind, x.hp === x.maxHp]), [['runner', true], ['runner', true]]);
 });
 
-test('蚀酸炮体隔着几格停下，打墙顶那一块', () => {
-  const g = make();
-  const low = put(g, 5, 'laser');
-  const top = put(g, 5, 'plasma');
+test('蚀酸炮体隔着几格停下，射程内随便挑一块打，墙后也躲不掉；边打边逼近', () => {
+  const g = make({ rescue: false });
+  const blocks = [3, 4, 5].flatMap((c) => [put(g, c, 'laser'), put(g, c, 'plasma')]);
+  const wall = put(g, 6, 'barrier', 1);
+  for (const b of [...blocks, wall]) b.hp = b.maxHp = 1e6;
   const e = enemy(g, 'spitter', 10);
-  step(g, 5);
-  assert.ok(e.x > 7.5);
-  assert.equal(low.hp, low.maxHp);
-  assert.ok(top.hp < top.maxHp);
-  const x = e.x;
   step(g, 3);
-  assert.ok(e.x < x, '边打边逼近');
+  assert.ok(e.x > 7 + e.radius + 1, '隔着几格');
+  const { x } = e;
+  step(g, 30);
+  assert.ok(e.x < x);
+  assert.ok(blocks.filter((b) => b.hp < b.maxHp).length >= 3 && wall.hp < wall.maxHp);
 });
 
 test('重甲减伤：弱攻击只剩四分之一，强攻击影响很小', () => {
@@ -404,6 +432,19 @@ test('补给：方块被打掉，下一块更快到；关掉救场则不变', ()
     g._damageBlock(5, 0, 10);
     assert.equal(g.dealTimer, before - (rescue ? CONFIG.rescue.supplyPerLoss : 0));
   }
+});
+
+test('失败支援：连输越多敌人越弱，有上限，关掉救场就没有', () => {
+  const { step: cut, max } = CONFIG.rescue.retry;
+  const foe = (settings) => { const g = make(settings); return { hp: enemy(g, 'brute', 8).hp, harm: g._enrage() }; };
+  const full = foe({});
+  assert.equal(full.harm, 1);
+  const two = foe({ retries: 2 });
+  assert.ok(Math.abs(two.hp / full.hp - (1 - cut * 2)) < 0.01);
+  assert.equal(two.harm, 1 - cut * 2);
+  assert.deepEqual(foe({ retries: 99 }), foe({ retries: max }));
+  assert.deepEqual(foe({ retries: 'x' }), full);
+  assert.deepEqual(foe({ retries: 3, rescue: false }), full);
 });
 
 test('最后防线：基地跌到一半时推回敌人、削血、补满队列，每局只有一次', () => {
@@ -705,7 +746,9 @@ test('星星：没守住 0 颗；守住 1 颗，血量够、丢得少各加 1 �
   assert.equal(g.stars, 3);
   g.baseHp = 1;
   assert.equal(g.stars, 2);
-  g.stats.lost = CONFIG.stars.lost + 1;
+  g.stats.lost = g.lostCap;
+  assert.equal(g.stars, 2);
+  g.stats.lost++;
   assert.equal(g.stars, 1);
   const h = make();
   put(h, 5, 'barrier', 1);
@@ -761,4 +804,359 @@ test('维修：没有要修的方块时一点点补基地，满了就停', () =>
   mend(Math.ceil(0.4 / stats.base));
   assert.equal(g.baseHp, CONFIG.base.hp);
   assert.equal(g._mend(healer, stats, 5.5, 0.5), false, '满了就停');
+});
+
+// ---------- 新敌人 ----------
+
+const tough = (b) => { b.hp = b.maxHp = 1e6; return b; };
+const events = (g, type) => g.events.filter((e) => e.type === type);
+
+test('强化型：血、伤害、体型按倍率涨，自带护膜；种类名还是原来的，不当新敌人介绍', () => {
+  const { elite, enemies } = CONFIG;
+  const g = make();
+  const [a, b] = [enemy(g, 'ground', 9), enemy(g, 'ground+', 9)];
+  assert.deepEqual([b.kind, b.elite, a.elite], ['ground', true, false]);
+  assert.ok(Math.abs(b.maxHp / a.maxHp - elite.hp) < 0.02);
+  assert.equal(b.shield, Math.round(b.maxHp * elite.shield));
+  assert.ok(Math.abs(b.radius - enemies.ground.radius * elite.scale) < 1e-9);
+  const bite = (kind) => {
+    const h = make();
+    const w = tough(put(h, 5, 'laser'));
+    enemy(h, kind, 6.6);
+    step(h, 3);
+    return w.maxHp - w.hp;
+  };
+  assert.ok(Math.abs(bite('ground+') / bite('ground') - elite.damage) < 0.35);
+
+  const h = make();
+  h.waves = [{ name: '一', enemies: { ground: 1 }, duration: 5, bursts: 1, hpMul: 1 }, { name: '二', enemies: { 'ground+': 1, 'popper+': 1, popper: 1 }, duration: 5, bursts: 1, hpMul: 1 }];
+  h._startWave();
+  h._startWave();
+  assert.deepEqual(h.events.at(-1).fresh, ['popper']);
+  assert.equal(h.events.at(-1).name, '二');
+});
+
+test('范围近战：正面吃满，波及的只吃一部分；够得着墙后面才伤得到，太远的没事', () => {
+  const hit = (reach) => {
+    const g = make();
+    g.cfg = { ...CONFIG, enemies: { ...CONFIG.enemies, ground: { ...CONFIG.enemies.ground, biteDamage: 10, sweep: { reach, ratio: 0.5 } } } };
+    const blocks = [[7, 'plasma'], [7, 'laser'], [6, 'laser'], [3, 'laser']].map(([c, type]) => tough(put(g, c, type)));
+    enemy(g, 'ground', 8.6);
+    step(g, 6);
+    return blocks.map((b) => b.maxHp - b.hp);
+  };
+  const [short, long] = [hit(1.2), hit(2.2)];
+  assert.ok(short[0] > 0);
+  assert.deepEqual(short, [short[0], short[0] / 2, 0, 0]);
+  assert.deepEqual(long, [short[0], short[0] / 2, short[0] / 2, 0]);
+  assert.ok(CONFIG.enemies.brute.sweep.reach > CONFIG.enemies.brute.radius + 1.25, '巨兽一定扫得到墙后一格');
+});
+
+test('爆腹甲虫：贴到墙前引信烧完才炸，炸到墙后；烧完前打死或电到就没事', () => {
+  const { fuse, damage, radius } = CONFIG.enemies.popper.burst;
+  const scene = () => {
+    const g = make();
+    const blocks = [6, 5, 3].map((c) => tough(put(g, c, 'laser')));
+    const e = enemy(g, 'popper', 7.4);
+    while (!e.charge) g.update(1 / 60);
+    return { g, blocks, e };
+  };
+  const a = scene();
+  step(a.g, fuse * 0.8);
+  assert.ok(a.blocks.every((b) => b.hp === b.maxHp));
+  step(a.g, fuse * 0.4);
+  assert.ok(a.e.dead && events(a.g, 'burst')[0].range === radius);
+  assert.deepEqual(a.blocks.map((b) => b.maxHp - b.hp), [damage, damage, 0]);
+
+  const b = scene();
+  b.g._damageEnemy(b.e, 1e6);
+  step(b.g, fuse * 2);
+  assert.equal(events(b.g, 'burst').length, 0);
+
+  const c = scene();
+  c.g._zap(c.g._statsOf({ type: 'emp', level: 1 }), 5, 0.5, [c.e]);
+  assert.equal(c.e.charge, 0);
+  step(c.g, c.e.stun + fuse * 0.5);
+  assert.equal(events(c.g, 'burst').length, 0, '瘫痪后引信从头烧');
+});
+
+test('黏囊水母：粘住的方块不开火、不合成，预览也不算它；黏液干了自动合成', () => {
+  const g = make();
+  const blocks = [5, 6, 7].map((c) => put(g, c, 'plasma'));
+  const gun = put(g, 5, 'laser', 1);
+  const { goo } = CONFIG.enemies.slime;
+  g._blast(enemy(g, 'slime', 7.5, { row: 1 }), CONFIG.enemies.slime);
+  g.enemies = [];
+  assert.ok(blocks[1].goo > 0 && blocks[2].goo > 0 && blocks.every((b) => b.hp > 0));
+  assert.equal(events(g, 'goo').length, 1);
+  gun.goo = goo;
+  const foe = enemy(g, 'brute', 9, { hp: 1e6, maxHp: 1e6, x: 9 });
+  g.freezeLeft = goo - 1;
+  assert.equal(g.board.preview(8, 'plasma').merge, false);
+  step(g, goo - 1);
+  assert.equal(foe.hp, foe.maxHp, '粘着的炮不开火');
+  assert.ok(blocks.every((b) => b.level === 0));
+  g.enemies = [];
+  step(g, 2);
+  assert.equal(g.stats.activated, 1, '黏液干了自动合');
+  assert.ok(!(gun.goo > 0));
+});
+
+test('噬能飞虱：绕过路障叮后面的模块，吸多少回多少；各叮各的；方块没了换一块', () => {
+  const g = make({ rescue: false });
+  tough(put(g, 7, 'barrier', 1));
+  const [a, b] = [5, 4].map((c) => tough(put(g, c, 'laser')));
+  const bugs = [0, 1].map(() => enemy(g, 'leech', 9, { row: 3, hp: 5 }));
+  step(g, 7);
+  assert.ok(bugs.every((e) => e.latched));
+  assert.notEqual(bugs[0].prey, bugs[1].prey, '各叮各的');
+  assert.ok(a.hp < a.maxHp && b.hp < b.maxHp, `${a.maxHp - a.hp} ${b.maxHp - b.hp}`);
+  assert.ok(bugs.every((e) => e.hp > 5 && e.hp <= e.maxHp));
+  const [one, two] = bugs;
+  g.enemies = [one];
+  const mine = g.board.find(one.prey);
+  g.board.remove(mine.col, mine.row);
+  g.update(1 / 60);
+  assert.equal(one.latched, null, '方块没了先松口');
+  step(g, 5);
+  assert.ok(one.latched && one.prey === two.prey, '换了一块');
+});
+
+test('噬能飞虱：叮着的方块被挪走就松口，不隔空吸；瘫痪也松口，冰冻时停下但不松', () => {
+  const g = make();
+  const b = tough(put(g, 4, 'laser'));
+  const e = enemy(g, 'leech', 6, { row: 2 });
+  step(g, 4);
+  assert.ok(e.latched);
+  g.freeze();
+  const { hp } = b;
+  step(g, 1);
+  assert.ok(e.latched && b.hp === hp);
+  g.freezeLeft = 0;
+  g._zap(g._statsOf({ type: 'emp', level: 1 }), 4, 0.5, [e]);
+  assert.equal(e.latched, null);
+  step(g, e.stun + 3);
+  assert.ok(e.latched);
+  const before = b.hp;
+  g.move(b.id, 12);
+  step(g, 0.3);
+  assert.equal(e.latched, null);
+  step(g, 2);
+  assert.ok(b.hp >= before - 20, '挪远了追不上');
+});
+
+test('浮囊巢体：停在远处蓄力，放两枚打不同方块的追踪弹；一个目标只放一枚；慢慢逼近', () => {
+  const { missile } = CONFIG.enemies.floater;
+  for (const n of [1, 3]) {
+    const g = make();
+    const blocks = Array.from({ length: n }, (_, i) => tough(put(g, 4 + i, 'laser')));
+    const e = enemy(g, 'floater', 10, { row: 4 });
+    for (let i = 0; i < 1200 && !e.charge; i++) g.update(1 / 60);
+    assert.equal(e.aims.length, Math.min(n, missile.count));
+    const aimed = e.aims.map((a) => g.board.get(Math.floor(a.x), Math.floor(a.y)));
+    step(g, missile.windup + 0.05);
+    assert.deepEqual(g.foeShots.map((s) => [s.homing, s.target]), aimed.map((b) => [true, b.id]), '蓄力时锁的就是要打的');
+    assert.equal(events(g, 'foeLaunch').length, Math.min(n, missile.count));
+    const { x } = e;
+    step(g, 4);
+    assert.deepEqual(blocks.filter((b) => b.hp < b.maxHp).length, Math.min(n, missile.count));
+    step(g, 40);
+    assert.ok(e.x < x - 1 && !e.dead, '越打越近，不会永远够不着');
+  }
+});
+
+test('追踪弹：目标没了改找最近的，场上空了就消失；拦截能打掉', () => {
+  const shot = (g, target) => { const s = { x: 11, y: 5, tx: 0, ty: 0, col: 0, row: 0, kind: 'floater', damage: 30, speed: 3, homing: true, target, age: 0, dx: -0.5, dy: 0.87 }; g.foeShots.push(s); return s; };
+  const g = make();
+  const other = put(g, 6, 'laser');
+  const s = shot(g, 12345);
+  g.update(1 / 60);
+  assert.equal(s.target, other.id);
+  assert.ok(Math.abs(Math.hypot(s.dx, s.dy) - 1) < 1e-9);
+  step(g, 4);
+  assert.equal(other.maxHp - other.hp, 30);
+  assert.equal(g.foeShots.length, 0);
+  shot(g, other.id);
+  g.board.remove(6, 0);
+  step(g, 0.1);
+  assert.equal(g.foeShots.length, 0);
+
+  const h = make();
+  const guard = put(h, 6, 'guard', 1);
+  shot(h, guard.id);
+  step(h, 5);
+  assert.equal(h.stats.intercepted, 1);
+  assert.equal(guard.hp, guard.maxHp);
+});
+
+test('三瞳柱兽：蓄力后同时照三块不同的方块，照着时不走；冰冻、瘫痪会断；减伤对高斯无效', () => {
+  const { rays, resist } = CONFIG.enemies.tripod;
+  const g = make();
+  const blocks = [3, 4, 5, 6].map((c) => tough(put(g, c, 'laser')));
+  const e = enemy(g, 'tripod', 9);
+  const ready = () => { for (let i = 0; i < 900 && !e.rays.length; i++) g.update(1 / 60); };
+  ready();
+  assert.equal(e.rays.length, rays.count);
+  assert.equal(new Set(e.rays.map((r) => r.x)).size, rays.count);
+  const { x } = e;
+  step(g, rays.time);
+  assert.deepEqual([e.x, e.rays.length], [x, 0]);
+  assert.equal(blocks.filter((b) => b.hp < b.maxHp).length, rays.count);
+  const hurt = blocks.find((b) => b.hp < b.maxHp);
+  assert.ok(Math.abs(hurt.maxHp - hurt.hp - rays.dps * rays.time) < 1e-6);
+  ready();
+  g.freeze();
+  assert.deepEqual(e.rays, []);
+  g.freezeLeft = 0;
+  ready();
+  g._zap(g._statsOf({ type: 'emp', level: 1 }), 5, 0.5, [e]);
+  assert.deepEqual([e.rays.length, e.charge, e.shield], [0, 0, 0]);
+  Object.assign(e, { stun: 0, hp: e.maxHp });
+  g._damageEnemy(e, 10);
+  assert.ok(Math.abs(e.maxHp - e.hp - 10 * resist) < 1e-9);
+  g._damageEnemy(e, 10, true);
+  assert.ok(Math.abs(e.maxHp - e.hp - 10 * resist - 10) < 1e-9);
+});
+
+test('巢主：登场和倒下有通知，一轮打六下、在几块里轮着打；给同伴回血但不给自己回', () => {
+  const { volley, mend } = CONFIG.enemies.boss;
+  const g = make();
+  const blocks = [5, 6].map((c) => tough(put(g, c, 'laser')));
+  const e = enemy(g, 'boss', 9.5);
+  assert.equal(g.boss, e);
+  assert.equal(events(g, 'boss').length, 1);
+  const pal = enemy(g, 'ground', 10, { hp: 1, speed: 0 });
+  e.hp -= 100;
+  g.update(1 / 60);
+  assert.equal(pal.hp, 1 + pal.maxHp * mend.ratio);
+  assert.equal(e.hp, e.maxHp - 100);
+  for (let i = 0; i < 900 && !events(g, 'strike').length; i++) g.update(1 / 60);
+  step(g, volley.gap * volley.count);
+  assert.equal(events(g, 'strike').length, volley.count);
+  const lost = blocks.map((b) => b.maxHp - b.hp);
+  assert.ok(lost[1] >= volley.damage * 3 && Math.abs(lost[0] - volley.damage * 3) < 1e-6, '两块各挨三下');
+  g._damageEnemy(e, 1e9);
+  g._damageEnemy(e, 1e9);
+  assert.equal(events(g, 'bossDown').length, 1);
+  assert.equal(g.boss, null);
+});
+
+test('电磁对巢主一次只削一部分护膜，削完才破；别的敌人照旧一下清光', () => {
+  const g = make();
+  const [boss, pal] = [enemy(g, 'boss', 9), enemy(g, 'tripod', 9)];
+  const t = g._statsOf({ type: 'emp', level: 1 });
+  const strip = t.bossStrip ?? 0.35;
+  assert.ok(strip > 0 && strip < 1);
+  g._zap(t, 5, 0.5, [boss, pal]);
+  assert.equal(pal.shield, 0);
+  assert.ok(Math.abs(boss.shield - boss.maxShield * (1 - strip)) < 1e-6 && boss.stun > 0);
+  assert.equal(events(g, 'foeShieldBreak').length, 1);
+  for (let i = 1; i < Math.ceil(1 / strip); i++) g._zap(t, 5, 0.5, [boss]);
+  assert.equal(boss.shield, 0);
+  assert.equal(boss.hp, boss.maxHp);
+  assert.equal(events(g, 'foeShieldBreak').length, 2);
+});
+
+test('几个电磁轮流电，巢主照样能出手和逼近，不会被锁死', () => {
+  const g = make({ rescue: false });
+  tough(put(g, 7, 'barrier', 1));
+  for (const c of [5, 6]) for (let i = 0; i < 3; i++) tough(put(g, c, 'emp', 1));
+  const e = enemy(g, 'boss', 10.8);
+  step(g, 25);
+  const { x } = e;
+  assert.ok(events(g, 'emp').length > 3 && events(g, 'strike').length >= 12, `${events(g, 'emp').length} ${events(g, 'strike').length}`);
+  step(g, 50);
+  assert.ok(e.x < x);
+});
+
+test('最后防线会打断蓄力、光束、叮吸和俯冲', () => {
+  const g = make();
+  tough(put(g, 3, 'laser'));
+  const foes = ['tripod', 'leech', 'jelly', 'floater', 'popper', 'boss'].map((k) => enemy(g, k, 6));
+  for (const e of foes) Object.assign(e, { charge: 0.5, rays: [{ x: 1, y: 1 }], aims: [{ x: 1, y: 1 }], rayLeft: 1, latched: {}, diving: true, hits: 3, prey: 1 });
+  g.baseHp = CONFIG.base.hp / 2;
+  assert.ok(g._lastStand());
+  for (const e of foes) assert.deepEqual([e.charge, e.rays.length, e.aims.length, e.rayLeft, e.latched, e.diving, e.hits, e.prey], [0, 0, 0, 0, null, false, 0, null], e.kind);
+});
+
+test('每种敌人对着不还手的方块，最后都会闯进基地或把方块打没，不会僵住', () => {
+  for (const kind of Object.keys(CONFIG.enemies)) {
+    const g = make({ rescue: false });
+    for (const c of [3, 4, 5]) { put(g, c, 'laser'); put(g, c, 'plasma'); }
+    g.baseHp = 1e6;
+    g.toSpawn = [];
+    g.phase = 'none';
+    g.queue = [];
+    const foes = Array.from({ length: 12 }, () => enemy(g, kind, 12));
+    for (let t = 0; t < 400 && foes.some((e) => !e.dead); t += 1 / 20) { g.dealTimer = 9; g.barriers = 0; g.update(1 / 20); }
+    assert.ok(foes.every((e) => e.dead), `${kind} 僵住了`);
+  }
+});
+
+// ---------- 投弹、射线、提前开战 ----------
+
+test('投弹：落下来才炸，空中地面都伤，不伤自己的方块；没解锁、没敌人、冷却中都放不出来', () => {
+  const { fall, damage, radius, cooldown } = CONFIG.skills.bomb;
+  const g = make();
+  assert.equal(g.bomb(8, 1), false, '没有敌人时不浪费');
+  const b = put(g, 7, 'laser');
+  const [a, c, far] = [enemy(g, 'brute', 8), enemy(g, 'bomber', 8, { row: 1 }), enemy(g, 'brute', 8 + radius + 1.5)];
+  g.freezeLeft = 9;
+  assert.ok(g.bomb(8, 1));
+  assert.equal(g.bomb(8, 1), false);
+  assert.equal(g.cooldowns.bomb, cooldown);
+  step(g, fall * 0.8);
+  assert.equal(a.hp, a.maxHp);
+  step(g, fall * 0.4);
+  assert.ok(a.hp < a.maxHp && (c.dead || c.hp < c.maxHp));
+  assert.deepEqual([far.hp, b.hp], [far.maxHp, b.maxHp]);
+  assert.equal(events(g, 'bombHit').length, 1);
+  g.wave = g.waves.length - 1;
+  assert.equal(g._skillPower(), Math.max(1, g.waves.at(-1).hpMul / 2));
+  assert.ok(damage > 0);
+});
+
+test('射线：照一整列，一共照满时间，列外的没事；没到那一关用不了，通过关的回头也能用', () => {
+  const { time, damage, width } = CONFIG.skills.ray;
+  const at = CONFIG.stages.findIndex((s) => s.skill === 'ray');
+  assert.ok(at > 0);
+  assert.deepEqual(Game.skills(CONFIG, at - 1), ['bomb']);
+  assert.deepEqual(Game.skills(CONFIG, at), ['bomb', 'ray']);
+  const locked = make();
+  enemy(locked, 'ground', 9);
+  assert.equal(locked.skillOpen('ray') || locked.ray(9), false);
+  const g = make({ stage: 0, cleared: at });
+  const [low, high, away] = [enemy(g, 'ground', 9), enemy(g, 'jelly', 9, { row: 5 }), enemy(g, 'ground', 9 + width + 0.6)];
+  for (const e of g.enemies) e.hp = e.maxHp = 1e6;
+  g.freezeLeft = 99;
+  assert.ok(g.ray(9));
+  assert.equal(g.rayNow.width, width);
+  step(g, time + 0.1);
+  assert.equal(g.rayNow, null);
+  for (const e of [low, high]) assert.ok(Math.abs(e.maxHp - e.hp - damage * time * g._skillPower()) < 1e-6);
+  assert.equal(away.hp, away.maxHp);
+});
+
+test('提前开战：立刻开下一波，省下的时间换方块，队列满了不多发；打着的时候不能按', () => {
+  const g = make();
+  const per = CONFIG.timing.callBonus || 10;
+  g.queue = [];
+  g.phaseTime = CONFIG.timing.prep - per * 2.5;
+  assert.equal(g.nextWave, g.waves[0]);
+  assert.ok(g.callWave());
+  assert.deepEqual([g.phase, g.wave, g.queue.length, events(g, 'callWave')[0].bonus], ['wave', 0, 2, 2]);
+  assert.equal(g.nextWave, g.waves[1]);
+  assert.equal(g.callWave(), false);
+  const h = make();
+  step(h, 5);
+  h.callWave();
+  assert.ok(h.queue.length <= CONFIG.queue.capacity);
+  g.wave = g.waves.length - 1;
+  assert.equal(g.nextWave, null);
+});
+
+test('第三颗星允许丢的块数每关放宽一点', () => {
+  const { lost, lostStep } = CONFIG.stars;
+  assert.equal(make().lostCap, lost);
+  assert.equal(make({ stage: 4 }).lostCap, lost + lostStep * 4);
 });

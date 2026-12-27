@@ -9,6 +9,9 @@ var Renderer = (() => {
   const MERGE = '#ff9a3c'; // “能合成”的提示色，和队列里的“可合成”标记一致
   const SHIELD = '#8df1ff';
   const FOE_SHIELD = '#ffcf5a'; // 敌人的护膜，和我方护盾分开
+  const FOE_HEAL = '#ff8ad0';   // 敌人回血，和我方维修的绿色分开
+  const DANGER = '#ff5440';     // 马上要挨打的地方都用这个颜色圈出来
+  const STRIKE = '#7fe9ff';     // 我方从天上打下来的：炸弹、轨道射线
   const MAX_FX = 360;      // 同时存在的特效上限
   const BACK_FPS = 20;     // 背景只有缓慢的雾和微光，不必每帧重画
   const FONT = 'system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
@@ -35,6 +38,9 @@ var Renderer = (() => {
       this.hit = 0;      // 基地受击，1 → 0
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
+      this.bossHp = null;            // 血条上慢半拍的残影
+      this.foeHeals = [];            // 刚给同伴回血的位置
+      this.trails = new WeakMap();   // 追踪弹 → 走过的点
       this.flinches = new WeakMap(); // 敌人 → 上次白闪的时刻
       this.poses = new WeakMap();    // 敌人 → 自己的动作时钟和升降快慢
       this.falls = new WeakMap(); // 方块 → 塌落起点、画面落后多少、落地时刻，见 _pose
@@ -74,6 +80,15 @@ var Renderer = (() => {
       const row = (this.groundY - py) / this.s;
       if (col < -0.5 || col > cols + 0.5 || row < -0.8 || row > rows + 0.6) return null;
       return { col: Math.min(cols - 1, Math.max(0, Math.floor(col))), row: Math.min(rows - 1, Math.max(0, Math.floor(row))) };
+    }
+
+    /** 画布内坐标 → 场地坐标，给炸弹和射线选落点用 */
+    pointAt(px, py) {
+      const { cols, rows } = this.cfg.grid;
+      const x = (px - this.fieldX) / this.s;
+      const y = (this.groundY - py) / this.s;
+      if (x < -0.5 || x > cols + 0.8 || y < -0.8 || y > rows + 0.6) return null;
+      return { x: Math.min(cols, Math.max(0, x)), y: Math.min(rows, Math.max(0, y)) };
     }
 
     cellCenter(col, row) { return { x: this.X(col + 0.5), y: this.Y(row + 0.5) }; }
@@ -167,15 +182,107 @@ var Renderer = (() => {
             flash(e.x, e.y, 0.9, color);
             burst(e.x, e.y, color, 5, 3);
             break;
-          case 'kill': add(0.6, { kind: 'death', foe: e.kind, x: e.x, y: e.y, seed: Math.random() }); break;
+          case 'kill': add(this.cfg.enemies[e.kind]?.boss ? 2 : 0.6, { kind: 'death', foe: e.kind, elite: e.elite, x: e.x, y: e.y, grow: e.elite ? this.cfg.elite.scale : 1, seed: Math.random() }); break;
           case 'foeHit':
             flash(e.x, e.y, 1.2, color, 0.3);
             burst(e.x, e.y, color, 7, 2.5, 6);
             break;
           case 'blast':
-            flash(e.x, e.y, 2.6, color, 0.35);
-            add(0.4, { kind: 'wave', x: e.x, y: e.y, range: 1.1, color });
+            flash(e.x, e.y, 1 + (e.range || 1.1) * 1.5, color, 0.35);
+            ring(e.x, e.y, e.range || 1.1, color, 0.4);
             burst(e.x, e.y, color, 12, 5, 5);
+            break;
+          case 'burst': // 甲虫自爆：贴地的半圆，范围就是伤到的范围
+            flash(e.x, e.y + 0.2, e.range * 2.1, '#ffb347', 0.35);
+            flash(e.x, e.y + 0.2, e.range, '#ffffff', 0.16);
+            ring(e.x, 0, e.range, '#ffb347', 0.42, { dome: true });
+            burst(e.x, e.y, '#ffd27a', 16, 6, 9);
+            add(0.45, { kind: 'dust', x: e.x, y: 0 });
+            if (!calm) this.shake = Math.max(this.shake, 0.3);
+            break;
+          case 'goo': {
+            const slime = this._foeColor('slime');
+            ring(e.x, e.y, e.range, slime, 0.4, { thin: true });
+            for (let i = 0; i < (calm ? 4 : 11) && !crowded('glob', 40); i++) {
+              const a = Math.random() * TAU;
+              const v = 1.5 + Math.random() * 3;
+              add(0.4 + Math.random() * 0.25, { kind: 'glob', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 1.5, size: 0.07 + Math.random() * 0.08, color: slime });
+            }
+            break;
+          }
+          case 'dive': flash(e.x, e.y, 1.3, color, 0.2); break;
+          case 'latch':
+            flash(e.x, e.y, 1.1, color, 0.25);
+            ring(e.x, e.y, 0.7, color, 0.3, { inward: true });
+            break;
+          case 'drain': if (!crowded('siphon', 14)) add(0.5, { ...e, kind: 'siphon', color: this._foeColor('leech') }); break;
+          case 'foeCharge': ring(e.x, e.y, 0.9, color, 0.3, { inward: true, thin: true }); break;
+          case 'foeLaunch':
+            flash(e.x, e.y, 1.5, color, 0.25);
+            burst(e.x, e.y, color, 5, 3);
+            break;
+          case 'foeRay': flash(e.x, e.y, 1.9, color, 0.25); break;
+          case 'strike': {
+            const from = this._muzzle({ ...e, radius: this.cfg.enemies[e.kind].radius });
+            add(0.26, { ...from, kind: 'bolt', tx: e.tx, ty: e.ty, color, seed: Math.random() * 99 });
+            flash(e.tx, e.ty, 1.9, color, 0.28);
+            ring(e.tx, e.ty, 0.8, color, 0.3);
+            burst(e.tx, e.ty, color, 6, 4.5, 8);
+            if (!calm) this.shake = Math.max(this.shake, 0.22);
+            break;
+          }
+          case 'foeHeal':
+            this.foeHeals.push({ x: e.x, y: e.y, range: e.range, at: this.clock });
+            ring(e.x, e.y, e.range, FOE_HEAL, 0.6, { thin: true });
+            flash(e.x, e.y, 2, FOE_HEAL, 0.35);
+            break;
+          case 'boss': {
+            const boss = Object.entries(this.cfg.enemies).find(([, c]) => c.boss);
+            const [name, tone] = boss ? [boss[1].name, boss[1].color] : ['巢主', '#ffe14d'];
+            this.banner = { small: '巢心醒了', text: `${name}现身`, color: tone, age: 0, life: 2.8, big: true };
+            this.bossHp = null;
+            for (let i = 0; i < (calm ? 1 : 3); i++) ring(e.x, e.y, 3 + i * 2, tone, 0.8, { thin: i > 0 }, i * 0.22);
+            if (!calm) this.shake = 1.4;
+            break;
+          }
+          case 'bossDown': {
+            const tone = this._foeColor('boss');
+            this.banner = { small: '脉冲通了', text: `${this.cfg.enemies.boss?.name || '巢主'}倒下`, color: STRIKE, age: 0, life: 2.6, big: true };
+            // 先是一连串小爆炸，最后一下最大
+            for (let i = 0; i < (calm ? 2 : 7); i++) {
+              const [dx, dy] = [(Math.random() - 0.5) * 1.7, (Math.random() - 0.5) * 1.7];
+              add(0.35, { kind: 'flash', x: e.x + dx, y: e.y + dy, size: 1.8, color: tone }, i * 0.13);
+              ring(e.x + dx, e.y + dy, 0.8, tone, 0.3, {}, i * 0.13);
+            }
+            const end = calm ? 0.2 : 0.95;
+            add(0.8, { kind: 'flash', x: e.x, y: e.y, size: 7, color: tone }, end);
+            ring(e.x, e.y, 4, tone, 0.8, {}, end);
+            ring(e.x, e.y, 8, '#ffffff', 1, { thin: true }, end + 0.1);
+            for (let i = 0; i < (calm ? 4 : 16); i++) {
+              const a = (i / 16) * TAU + Math.random();
+              const v = 3 + Math.random() * 4;
+              add(1.1, { kind: 'shard', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 2, size: 0.16 + Math.random() * 0.2, spin: a * 9, color: tone }, end);
+            }
+            add(0.7, { kind: 'white', x: 0, y: 0, alpha: calm ? 0.2 : 0.6 }, end);
+            if (!calm) this.shake = 1.5;
+            break;
+          }
+          case 'bombDrop': add(e.time, { kind: 'shell', x: e.x, y: e.y, range: this.cfg.skills.bomb?.radius || 1.2, color: '#ffb347' }); break;
+          case 'bombHit':
+            flash(e.x, e.y, e.range * 2.7, '#ff9a3c', 0.4);
+            flash(e.x, e.y, e.range * 1.5, '#ffffff', 0.18);
+            ring(e.x, e.y, e.range, '#ffc46a', 0.42);
+            burst(e.x, e.y, '#ffd27a', 18, 7, 9);
+            if (e.y < 1.2) add(0.5, { kind: 'dust', x: e.x, y: 0 });
+            if (!calm) this.shake = Math.max(this.shake, 0.45);
+            break;
+          case 'ray':
+            add(0.4, { kind: 'flash', x: e.x, y: this.cfg.grid.rows, size: 4, color: STRIKE });
+            if (!calm) this.shake = Math.max(this.shake, 0.5);
+            break;
+          case 'callWave':
+            ring(this.cfg.grid.cols, 1, 2.6, '#ffb454', 0.5, { thin: true, inward: true });
+            this._float(e.bonus ? `提前开战 · 补给 +${e.bonus}` : '提前开战', this.cfg.grid.cols - 3, 1.6, '#ffb454', 0.5);
             break;
           case 'land': add(0.3, { kind: 'dust', x: e.col + 0.5, y: e.row }); break;
           case 'blockBreak': {
@@ -214,7 +321,7 @@ var Renderer = (() => {
             if (text) this._float(text, x, y + 0.95, jump ? '#ffffff' : e.tier.shield ? SHIELD : e.color, size);
             break;
           }
-          case 'wave': this.banner = { text: `第 ${e.wave + 1} 次潮涌`, color: '#ff5a4a', age: 0 }; break;
+          case 'wave': this.banner = { text: `第 ${e.wave + 1} 次潮涌`, wave: e.wave, color: '#ff5a4a', age: 0 }; break;
           case 'lastStand':
             this.banner = { text: '反应堆脉冲', color: '#5fe6ff', age: 0 };
             this.shock = 0.001;
@@ -274,16 +381,21 @@ var Renderer = (() => {
 
     // ---------- 逐帧 ----------
 
-    /** view: { aim: {col}|null, type, level, picked: blockId|null, moving } */
+    /** view: { aim: {col}|null, type, level, picked: blockId|null, moving, skill: 'bomb'|'ray', at: {x,y}|null } */
     draw(game, view, dt) {
       const { ctx, s } = this;
       const { rows, cols } = this.cfg.grid;
+      if (game !== this.game) { // 换了一局：先把这一关会出场的敌人画好备着
+        this.game = game;
+        Foes.setCast([...new Set(game.waves.flatMap((w) => Object.keys(w.enemies)))]);
+      }
       this.clock += dt;
       if (!(game.freezeLeft > 0)) this.foeClock += dt;
       this.hit = Math.max(0, this.hit - dt * 2.5);
       this.shake = Math.max(0, this.shake - dt * 3);
       if (this.shock > 0) this.shock += dt / 0.9;
       if (this.shock >= 1) this.shock = 0;
+      this.foeHeals = this.foeHeals.filter((h) => this.clock - h.at < 0.7);
 
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       const { hpRatio: lastStandRatio } = this.cfg.rescue.lastStand;
@@ -303,10 +415,19 @@ var Renderer = (() => {
       game.board.forEach((b, col, row) => this._block(b, col, row));
       for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y, f);
       this._links(game.board);
-      const guard = (b, col, y) => { if (b.shield > 0) Tiles.drawShield(ctx, this.X(col + 0.5), this.Y(y + 0.5), s, b, b.shield / b.maxHp); };
+      // 护盾跟着方块一起压扁、回弹
+      const guard = (b, col, y, fall) => {
+        if (!(b.shield > 0)) return;
+        const { lift, squash } = this._pose(b, y, fall);
+        ctx.save();
+        ctx.translate(this.X(col + 0.5), this.Y(y + lift + 0.5) + (s / 2) * squash);
+        ctx.scale(1 + squash * 0.5, 1 - squash);
+        Tiles.drawShield(ctx, 0, 0, s, b, b.shield / b.maxHp);
+        ctx.restore();
+      };
       ctx.globalAlpha = 0.8 + 0.2 * Math.sin(this.clock * 3);
       game.board.forEach((b, col, row) => guard(b, col, row));
-      for (const f of game.board.falling) if (f.y < rows + 0.6) guard(f.block, f.col, f.y);
+      for (const f of game.board.falling) if (f.y < rows + 0.6) guard(f.block, f.col, f.y, f);
       ctx.globalAlpha = 1;
       for (const m of game.mines) {
         const k = Math.min(1, m.age / m.flight);
@@ -316,10 +437,11 @@ var Renderer = (() => {
       if (view.moving) this._moveHints(game, view);
       if (view.type) this._matchHints(game, view);
 
+      if (game.rayNow) this._skyRay(game.rayNow);
+      this._threats(game);
       for (const e of game.enemies) this._enemy(e, game);
-      for (const sh of game.foeShots) {
-        Foes.drawShot(ctx, sh.kind, this.X(sh.x), this.Y(sh.y), s, Math.atan2(sh.y - sh.ty, sh.tx - sh.x), this.clock);
-      }
+      this._foeRays(game.enemies);
+      this._foeShots(game.foeShots);
       for (const d of game.drones) this._drone(d);
       this._beams(game.beams);
       this._shots(game);
@@ -331,7 +453,9 @@ var Renderer = (() => {
         ctx.fillStyle = 'rgba(120,215,255,.13)';
         ctx.fillRect(this.X(0), this.Y(rows), cols * s, rows * s);
       }
-      this._banner(dt);
+      if (view.skill) this._skillAim(view);
+      if (game.boss) this._bossBar(game.boss, dt);
+      this._banner(dt, game);
       if (view.aim && view.type) this._aimLabel(game, view);
     }
 
@@ -373,6 +497,13 @@ var Renderer = (() => {
       const [bw, bh] = [size * (1 + squash * 0.5), size * (1 - squash)];
       ctx.drawImage(this._sprite(b.type, b.level), cx - bw / 2, cy - size / 2 + (s + size) / 2 * squash, bw, bh); // 压扁时脚下不动，贴图比格子大一圈
       if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b);
+      if (b.goo > 0) {
+        // 黏液越剩越少，顶上的浅绿条走完就能用了
+        const { goo = 6, color } = this.cfg.enemies.slime || { color: '#5dff7a' };
+        const left = Math.min(1, b.goo / goo);
+        Arms.goo(ctx, cx, cy, s, color, left, this.clock, b.id, calm);
+        this._bar(cx, cy - s * 0.42, s * 0.74, left, '#e4ffb8');
+      }
       if (b.hurt > 0) Tiles.drawFlash(ctx, cx, cy, s, b);
       if (b.hp < b.maxHp) this._bar(cx, cy + s * 0.4, s * 0.7, b.hp / b.maxHp, '#e9fbff');
     }
@@ -381,10 +512,10 @@ var Renderer = (() => {
     _links(board) {
       const { ctx, s } = this;
       board.forEach((b, col, row) => {
-        if (b.level >= board.maxLevel) return;
+        if (b.level >= board.maxLevel || b.goo > 0) return; // 被黏住的暂时连不上
         for (const [dx, dy] of [[1, 0], [0, 1]]) {
           const o = board.get(col + dx, row + dy);
-          if (!o || o.type !== b.type || o.level !== b.level) continue;
+          if (!o || o.type !== b.type || o.level !== b.level || o.goo > 0) continue;
           const x = this.X(col + 0.5 + dx / 2);
           const y = this.Y(row + 0.5 + dy / 2);
           // 一小段跨过接缝的亮条，正好落在两块外壳中点的缺口里
@@ -428,7 +559,7 @@ var Renderer = (() => {
       ctx.fillRect(x, top, 1.5, rows * s);
       ctx.fillRect(x + s - 1.5, top, 1.5, rows * s);
       if (!ok || !view.type) return;
-      const p = game.board.preview(col, view.type, view.level);
+      const p = game.board.preview(col, view.type, view.level, view.goo);
       const size = s * TILE;
       ctx.globalAlpha = p.merge ? 0.85 : 0.6;
       const level = view.level + (p.merge ? p.tier.up : 0);
@@ -443,7 +574,7 @@ var Renderer = (() => {
       let at = view.picked && game.board.find(view.picked);
       let { level } = view;
       if (view.aim) {
-        at = game.board.preview(view.aim.col, view.type, level);
+        at = game.board.preview(view.aim.col, view.type, level, view.goo);
         if (at && at.merge) level += at.tier.up;
       }
       const { attack, color } = this.types[view.type];
@@ -475,8 +606,8 @@ var Renderer = (() => {
     }
 
     /** 瞄准时写明这一下是几合一、多得什么。最后画，不会被方块和波次标题挡住 */
-    _aimLabel(game, { aim, type, level }) {
-      const p = game.board.preview(aim.col, type, level);
+    _aimLabel(game, { aim, type, level, goo }) {
+      const p = game.board.preview(aim.col, type, level, goo);
       const perk = p && p.merge && this._perk(p.tier);
       if (!perk) return;
       const { s } = this;
@@ -507,11 +638,11 @@ var Renderer = (() => {
       const { ctx, s } = this;
       const { cols, rows } = this.cfg.grid;
       const beat = 0.5 + 0.5 * Math.sin(this.clock * 5);
-      const key = `${view.type}${view.level}${view.picked}`;
+      const key = `${view.type}${view.level}${view.picked}${view.goo > 0}`;
       if (key !== this.hints.key || this.clock - this.hints.at > 0.15) {
         const list = [];
         for (let col = 0; col < cols; col++) {
-          const p = game.board.preview(col, view.type, view.level);
+          const p = game.board.preview(col, view.type, view.level, view.goo);
           if (p && p.merge) list.push({ col, tier: p.tier });
         }
         this.hints = { key, at: this.clock, cols: list };
@@ -522,7 +653,7 @@ var Renderer = (() => {
       ctx.globalAlpha = 0.45 + 0.4 * beat;
       ctx.beginPath();
       game.board.forEach((b, col, row) => {
-        if (b.type !== view.type || b.level !== view.level) return;
+        if (b.type !== view.type || b.level !== view.level || b.goo > 0) return;
         const [l, t, r, d, n] = [this.X(col) + 1, this.Y(row + 1) + 1, this.X(col + 1) - 1, this.Y(row) - 1, s * 0.24];
         ctx.moveTo(l, t + n); ctx.lineTo(l, t); ctx.lineTo(l + n, t);
         ctx.moveTo(r - n, t); ctx.lineTo(r, t); ctx.lineTo(r, t + n);
@@ -595,15 +726,305 @@ var Renderer = (() => {
       pose.at = this.foeClock;
       pose.y = e.y;
       const fly = !!this.cfg.enemies[e.kind].fly;
-      Foes.draw(ctx, e.kind, x, y, r, {
+      const look = {
         t: pose.t, seed: e.seed, bob: fly ? e.bob : undefined, walked: fly ? undefined : -e.x / e.radius, climb: pose.climb, biting: e.biting, hurt: !lit && this._flinch(e),
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
-      });
+        elite: !!e.elite, charge: e.charge || 0, diving: !!e.diving, latched: !!e.latched,
+      };
+      if (e.diving && !calm) this._diveTail(e, pose);
+      // 从走变成啃（或反过来）时两个姿势叠着过渡一下，不硬切
+      if (pose.biting === undefined) pose.biting = e.biting;
+      if (pose.biting !== e.biting) { pose.biting = e.biting; pose.turned = this.foeClock; }
+      const turn = pose.turned === undefined ? 1 : (this.foeClock - pose.turned) / 0.16;
+      if (turn < 1) {
+        ctx.globalAlpha = Math.min(1, 2 - turn * 2);
+        Foes.draw(ctx, e.kind, x, y, r, { ...look, biting: !e.biting, hurt: false });
+        ctx.globalAlpha = Math.min(1, turn * 2);
+      }
+      Foes.draw(ctx, e.kind, x, y, r, look);
+      ctx.globalAlpha = 1;
       if (e.shield > 0) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);
       if (e.stun > 0) Foes.drawStun(ctx, x, y, r, this.clock, e.seed);
+      this._mended(e, x, y, r);
+      if (e.boss) return; // 血条在战场顶上
       const top = y - r * 1.35 - s * 0.08;
       if (e.hp < e.maxHp) this._bar(x, top, s * 0.55, e.hp / e.maxHp, '#ff5a4a');
       if (e.shield > 0 && (e.hp < e.maxHp || e.shield < e.maxShield)) this._bar(x, top - s * 0.1, s * 0.55, e.shield / e.maxShield, FOE_SHIELD);
+    }
+
+    /** 俯冲时身后拖一道短光 */
+    _diveTail(e, pose) {
+      const { ctx, s } = this;
+      const [vx, vy] = [e.x - (pose.px ?? e.x), e.y - (pose.py ?? e.y)];
+      const d = Math.hypot(vx, vy);
+      [pose.px, pose.py] = [e.x, e.y];
+      if (d > 1e-4) pose.dir = [vx / d, vy / d];
+      if (!pose.dir) return;
+      const [x, y] = [this.X(e.x), this.Y(e.y)];
+      const [ex, ey] = [this.X(e.x - pose.dir[0] * 1.3), this.Y(e.y - pose.dir[1] * 1.3)];
+      const g = ctx.createLinearGradient(x, y, ex, ey);
+      g.addColorStop(0, this._foeColor(e.kind));
+      g.addColorStop(1, 'transparent');
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = g;
+      ctx.lineWidth = e.radius * s * 1.1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.restore();
+    }
+
+    /** 刚被同伴回过血：身上升起两个小十字 */
+    _mended(e, x, y, r) {
+      const h = this.foeHeals.find((o) => Math.hypot(o.x - e.x, o.y - e.y) <= o.range);
+      if (!h) return;
+      const { ctx, s } = this;
+      const k = (this.clock - h.at) / 0.7;
+      ctx.globalAlpha = Math.min(1, (1 - k) * 2);
+      ctx.fillStyle = FOE_HEAL;
+      for (const d of [-1, 1]) {
+        const [px, py, a] = [x + d * r * 0.55, y - r * (0.5 + k * 1.1) - (d > 0 ? s * 0.12 : 0), s * 0.09];
+        ctx.fillRect(px - a, py - a / 3, a * 2, a * 0.66);
+        ctx.fillRect(px - a / 3, py - a, a * 0.66, a * 2);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---------- 预警 ----------
+
+    /** 光束、重击、追踪弹从身上哪里发出来，场地坐标。i 是第几束 */
+    _muzzle(e, i = 0) {
+      const spots = Foes.muzzle(e.kind);
+      const [mx, my] = spots[i % spots.length];
+      return { x: e.x + mx * e.radius, y: e.y - my * e.radius };
+    }
+
+    /** 瞄准圈：四段弧从外往里收，k 到 1 时正好合上，就是挨打的那一刻 */
+    _reticle(x, y, k, size = 0.5) {
+      const { ctx, s } = this;
+      const r = s * size * (1.45 - 0.45 * k);
+      const a0 = calm ? 0 : (1 - k) * 1.6;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = a0 + (i * TAU) / 4 + 0.3;
+        ctx.moveTo(this.X(x) + Math.cos(a) * r, this.Y(y) + Math.sin(a) * r);
+        ctx.arc(this.X(x), this.Y(y), r, a, a + TAU / 4 - 0.6);
+      }
+      // 深色垫底，压在亮的方块上也看得清
+      ctx.globalAlpha = 0.55; ctx.strokeStyle = '#1a0503'; ctx.lineWidth = Math.max(3, s * 0.12); ctx.stroke();
+      ctx.globalAlpha = 0.55 + 0.45 * k; ctx.strokeStyle = DANGER; ctx.lineWidth = Math.max(1.5, s * 0.06); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    /** 敌人蓄力时标出要打哪：自爆画范围，光束、追踪弹、重击画连线和瞄准圈 */
+    _threats(game) {
+      const { ctx, s } = this;
+      const blink = calm ? 1 : 0.75 + 0.25 * Math.sin(this.clock * 22);
+      ctx.save();
+      for (const e of game.enemies) {
+        const pounding = e.hits > 0; // 连打的时候瞄准圈还留着，看得出接下来打哪几块
+        if (e.dead || !(e.charge > 0 || pounding)) continue;
+        const c = this.cfg.enemies[e.kind];
+        const k = pounding ? 1 : Math.min(1, e.charge);
+        if (c.burst) {
+          const R = c.burst.radius;
+          const a = Math.asin(Math.min(1, e.y / R));
+          const [x, y] = [this.X(e.x), this.Y(e.y)];
+          ctx.fillStyle = ctx.strokeStyle = DANGER;
+          ctx.globalAlpha = 0.12;
+          ctx.beginPath(); ctx.arc(x, y, R * s, Math.PI - a, TAU + a); ctx.fill();
+          ctx.globalAlpha = 0.24 * blink; // 里圈涨满就炸
+          const a2 = Math.asin(Math.min(1, e.y / Math.max(e.y, R * k)));
+          ctx.beginPath(); ctx.arc(x, y, R * k * s, Math.PI - a2, TAU + a2); ctx.fill();
+          ctx.globalAlpha = 0.95 * blink;
+          ctx.lineWidth = Math.max(1.5, s * 0.05);
+          ctx.beginPath(); ctx.arc(x, y, R * s, Math.PI - a, TAU + a); ctx.stroke();
+          continue;
+        }
+        const aims = pounding ? e.marks.map((id) => game.board.find(id)).filter(Boolean).map((o) => ({ x: o.col + 0.5, y: o.row + 0.5 })) : e.aims || [];
+        aims.forEach((p, i) => {
+          const from = this._muzzle(e, i);
+          ctx.strokeStyle = DANGER;
+          ctx.globalAlpha = (0.3 + 0.6 * k) * blink;
+          ctx.lineWidth = Math.max(1, s * 0.03);
+          ctx.setLineDash([s * 0.16, s * 0.12]);
+          ctx.lineDashOffset = calm ? 0 : -this.clock * s * 2.5;
+          ctx.beginPath(); ctx.moveTo(this.X(from.x), this.Y(from.y)); ctx.lineTo(this.X(p.x), this.Y(p.y)); ctx.stroke();
+          ctx.setLineDash([]);
+          this._reticle(p.x, p.y, k);
+        });
+        if (c.dive) { // 俯冲前先顿住发亮
+          this._glow(this._foeColor(e.kind), e.x, e.y, 1.1 + 0.9 * k, 0.5 * k);
+          ctx.globalAlpha = 1;
+        }
+      }
+      ctx.restore();
+    }
+
+    /** 柱兽的光束：一只眼照一块，照着的地方一直冒火花 */
+    _foeRays(enemies) {
+      const live = enemies.filter((e) => !e.dead && e.rays && e.rays.length);
+      if (!live.length) return;
+      const { ctx, s } = this;
+      const beat = calm ? 1 : 1 + 0.16 * Math.sin(this.clock * 41);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const e of live) {
+        const color = this._foeColor(e.kind);
+        ctx.beginPath();
+        e.rays.forEach((p, i) => {
+          const from = this._muzzle(e, i);
+          ctx.moveTo(this.X(from.x), this.Y(from.y));
+          ctx.lineTo(this.X(p.x), this.Y(p.y));
+        });
+        for (const [w, c, a] of [[0.34, color, 0.22], [0.14, color, 0.85], [0.05, '#ffffff', 0.95]]) {
+          ctx.globalAlpha = a;
+          ctx.strokeStyle = c;
+          ctx.lineWidth = Math.max(0.8, s * w * beat);
+          ctx.stroke();
+        }
+        const tick = calm ? 0 : Math.floor(this.clock / 0.05);
+        ctx.beginPath();
+        e.rays.forEach((p, i) => {
+          this._glow(color, p.x, p.y, 0.95 * beat, 0.8);
+          const [x, y] = [this.X(p.x), this.Y(p.y)];
+          for (let n = 0; n < 4; n++) {
+            const a = (tick * 2.4 + i * 1.7 + n * 1.9) % TAU;
+            const d = s * (0.24 + (((tick + n) * 0.618) % 1) * 0.24);
+            ctx.moveTo(x + Math.cos(a) * s * 0.1, y + Math.sin(a) * s * 0.1);
+            ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+          }
+        });
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = '#ffd9c8';
+        ctx.lineWidth = Math.max(0.8, s * 0.03);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /** 敌弹。追踪弹拖一条越来越细的尾迹，还在它要打的那块上打个圈 */
+    _foeShots(shots) {
+      const { ctx, s } = this;
+      for (const sh of shots) {
+        let angle = Math.atan2(sh.y - sh.ty, sh.tx - sh.x);
+        if (sh.homing) {
+          if (sh.dx || sh.dy) angle = Math.atan2(-sh.dy, sh.dx);
+          const trail = this.trails.get(sh) || [];
+          this.trails.set(sh, trail);
+          const last = trail[trail.length - 1];
+          if (!last || Math.hypot(sh.x - last[0], sh.y - last[1]) > 0.14) trail.push([sh.x, sh.y]);
+          if (trail.length > 12) trail.shift();
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = this._foeColor(sh.kind);
+          const pts = [...trail, [sh.x, sh.y]];
+          for (let i = 1; i < pts.length; i++) {
+            const k = i / pts.length;
+            ctx.globalAlpha = 0.55 * k;
+            ctx.lineWidth = Math.max(1, s * 0.17 * k);
+            ctx.beginPath(); ctx.moveTo(this.X(pts[i - 1][0]), this.Y(pts[i - 1][1])); ctx.lineTo(this.X(pts[i][0]), this.Y(pts[i][1])); ctx.stroke();
+          }
+          ctx.restore();
+          this._reticle(sh.tx, sh.ty, Math.max(0, Math.min(1, 1 - Math.hypot(sh.tx - sh.x, sh.ty - sh.y) / 5)), 0.44);
+        }
+        Foes.drawShot(ctx, sh.kind, this.X(sh.x), this.Y(sh.y), s, angle, this.clock);
+      }
+    }
+
+    /** 选炸弹、射线落点：圈出能打到的范围；还没按下时整个场地轻轻亮一下边，提示点哪都行 */
+    _skillAim({ skill, at }) {
+      const { ctx, s } = this;
+      const { cols, rows } = this.cfg.grid;
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = STRIKE;
+      ctx.lineWidth = Math.max(1.5, s * 0.05);
+      if (!at) {
+        ctx.globalAlpha = calm ? 0.6 : 0.45 + 0.3 * Math.sin(this.clock * 5);
+        ctx.setLineDash([s * 0.3, s * 0.2]);
+        ctx.strokeRect(this.X(0), this.Y(rows), cols * s, rows * s);
+      } else if (skill === 'ray') {
+        const w = this.cfg.skills.ray.width * s;
+        const [x, top] = [this.X(at.x) - w / 2, this.Y(rows)];
+        ctx.globalAlpha = 0.18;
+        ctx.fillRect(x, top, w, rows * s);
+        ctx.globalAlpha = 0.9;
+        ctx.fillRect(x, top, 1.5, rows * s);
+        ctx.fillRect(x + w - 1.5, top, 1.5, rows * s);
+      } else {
+        const [x, y, r] = [this.X(at.x), this.Y(at.y), this.cfg.skills.bomb.radius * s];
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+        ctx.globalAlpha = 0.16; ctx.fill();
+        ctx.globalAlpha = 0.95; ctx.stroke();
+        ctx.beginPath();
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * r * 0.55, y + dy * r * 0.55); ctx.lineTo(x + dx * r * 1.2, y + dy * r * 1.2); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /** 巢主血条：战场顶上一条，护膜在上、血在下，掉血时先露出一截白 */
+    _bossBar(e, dt) {
+      const { ctx, s } = this;
+      const { cols, rows } = this.cfg.grid;
+      const c = this.cfg.enemies[e.kind];
+      const ratio = Math.max(0, e.hp / e.maxHp);
+      this.bossHp = this.bossHp === null ? ratio : Math.max(ratio, this.bossHp - Math.max(0.12, (this.bossHp - ratio) * 2) * dt);
+      const w = Math.min(cols * s * 0.56, 460);
+      const h = Math.max(5, s * 0.13);
+      const x = this.X(cols / 2) - w / 2 + s * 0.6;
+      const y = Math.max(h * 1.4, this.Y(rows) - h * 0.4);
+      ctx.fillStyle = 'rgba(3,8,12,.82)';
+      ctx.fillRect(x - 2, y - h * 0.55 - 2, w + 4, h * 1.55 + 4);
+      const part = (yy, hh, k, color) => { ctx.fillStyle = color; ctx.fillRect(x, yy, w * Math.max(0, Math.min(1, k)), hh); };
+      part(y, h, this.bossHp, '#ffffff');
+      part(y, h, ratio, '#ff4a3c');
+      part(y, h * 0.35, ratio, '#ff8a6a');
+      if (e.shield > 0) part(y - h * 0.55, h * 0.42, e.shield / e.maxShield, FOE_SHIELD);
+      ctx.fillStyle = 'rgba(3,8,12,.7)';
+      for (const k of [0.25, 0.5, 0.75]) ctx.fillRect(x + w * k - 0.75, y, 1.5, h);
+      const size = Math.max(11, s * 0.32);
+      ctx.save();
+      this._text(c.name, x - size * (c.name.length * 0.5 + 0.7), y + h * 0.25, size, c.color);
+      ctx.restore();
+    }
+
+    /** 轨道射线：从天顶照下来一整列，开头张开、收尾变细 */
+    _skyRay({ x, left, time, width }) {
+      const { ctx, s } = this;
+      const { rows } = this.cfg.grid;
+      if (!this.rayStrip) {
+        this.rayStrip = document.createElement('canvas');
+        this.rayStrip.width = 128;
+        this.rayStrip.height = 1;
+        const c = this.rayStrip.getContext('2d');
+        const g = c.createLinearGradient(0, 0, 128, 0);
+        for (const [at, col] of [[0, `${STRIKE}00`], [0.16, `${STRIKE}40`], [0.24, `${STRIKE}d0`], [0.34, '#dffaff'], [0.5, '#ffffff'], [0.66, '#dffaff'], [0.76, `${STRIKE}d0`], [0.84, `${STRIKE}40`], [1, `${STRIKE}00`]]) g.addColorStop(at, col);
+        c.fillStyle = g;
+        c.fillRect(0, 0, 128, 1);
+      }
+      const open = Math.min(1, (time - left) / 0.18, left / 0.3);
+      const beat = calm ? 1 : 1 + 0.05 * Math.sin(this.clock * 47);
+      const w = Math.max(0.08, width * 1.9 * open) * beat * s; // 亮芯约等于实际宽度，外面一圈是柔光
+      const cx = this.X(x);
+      const top = Math.min(0, this.Y(rows + 1));
+      const floor = this.Y(0);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(this.rayStrip, cx - w / 2, top, w, floor - top);
+      if (!calm) { // 往下冲的亮纹
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < 6; i++) {
+          const k = (this.clock * 3.1 + i * 0.37) % 1;
+          ctx.globalAlpha = 0.5 * open;
+          ctx.fillRect(cx + (((i * 0.618) % 1) - 0.5) * width * 0.8 * s, top + (floor - top) * k, Math.max(1, s * 0.04), s * 0.9);
+        }
+      }
+      this._glow(STRIKE, x, 0.05, (width * 2.2 + 0.6) * open * beat, 0.9);
+      ctx.restore();
     }
 
     /** 逻辑里无人机是贴到敌人正中的；画的时候让它悬在上方来回摆，切割头对着敌人 */
@@ -725,6 +1146,43 @@ var Renderer = (() => {
           ctx.globalAlpha = shown * (f.faint ? 0.2 : f.thin ? 0.55 : 0.9);
           ctx.lineWidth = s * (f.thin ? 0.06 : 0.12) * shown + 1;
           ctx.beginPath(); ctx.arc(x, y, r, from, TAU); ctx.stroke();
+        } else if (f.kind === 'glob') { // 黏液滴
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = Math.min(1, fade * 2.5) * 0.9;
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          ctx.arc(this.X(f.x + f.vx * f.age), this.Y(f.y + f.vy * f.age - 6 * f.age * f.age), f.size * s, 0, TAU);
+          ctx.fill();
+        } else if (f.kind === 'siphon') {
+          // 几团能量从方块流进飞虱嘴里
+          for (let i = 0; i < 4; i++) {
+            const at = k * 1.5 - i * 0.16;
+            if (at <= 0 || at >= 1) continue;
+            const side = Math.sin(at * Math.PI) * (i % 2 ? 0.16 : -0.16);
+            this._glow(f.color, f.tx + (f.x - f.tx) * at + side, f.ty + (f.y - f.ty) * at + side * 0.5, 0.42 - i * 0.05, 0.95);
+          }
+        } else if (f.kind === 'white') {
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = fade * fade * f.alpha;
+          ctx.fillStyle = '#fff6d8';
+          ctx.fillRect(-s, -s, this.w + s * 2, this.h + s * 2);
+        } else if (f.kind === 'bolt') {
+          this._arc(f, fade, 2.1);
+        } else if (f.kind === 'shell') {
+          // 落点先圈出来，炸弹越落越快
+          const at = f.y + (1 - k * k) * (this.cfg.grid.rows + 1.2 - f.y);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.strokeStyle = STRIKE;
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = Math.max(1.5, s * 0.05);
+          ctx.setLineDash([s * 0.2, s * 0.14]);
+          ctx.beginPath(); ctx.arc(x, y, f.range * s, 0, TAU); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 0.5;
+          ctx.fillStyle = f.color;
+          ctx.fillRect(x - s * 0.05, this.Y(at) - s * 1.3, s * 0.1, s);
+          ctx.globalAlpha = 1;
+          Arms.shell(ctx, x, this.Y(at), s, f.color);
         } else if (f.kind === 'rail') {
           this._rail(f, k);
         } else if (f.kind === 'arc') {
@@ -792,7 +1250,7 @@ var Renderer = (() => {
           if (f.kind === 'death') {
             ctx.globalAlpha = 1;
             const c = this.cfg.enemies[f.foe];
-            Foes.drawDeath(ctx, f.foe, x, y, (c ? c.radius : 0.3) * s, k, f.seed);
+            Foes.drawDeath(ctx, f.elite ? `${f.foe}+` : f.foe, x, y, (c ? c.radius : 0.3) * f.grow * s, k, f.seed);
           } else if (f.kind === 'pull') {
             const size = s * TILE * (1 - k * 0.6);
             ctx.drawImage(this._sprite(f.type, f.level), this.X(f.x + (f.tx - f.x) * k) - size / 2, this.Y(f.y + (f.ty - f.y) * k) - size / 2, size, size);
@@ -837,7 +1295,7 @@ var Renderer = (() => {
     }
 
     /** 电弧：折线每隔一小会儿换一次走向 */
-    _arc(f, fade) {
+    _arc(f, fade, thick = 1) {
       const { ctx, s } = this;
       const [x, y, tx, ty] = [this.X(f.x), this.Y(f.y), this.X(f.tx), this.Y(f.ty)];
       const len = Math.hypot(tx - x, ty - y) || 1;
@@ -862,7 +1320,7 @@ var Renderer = (() => {
       for (const [w, c, a] of [[0.2, f.color, 0.3], [0.09, f.color, 0.9], [0.035, '#ffffff', 1]]) {
         ctx.globalAlpha = Math.min(1, fade * 1.6) * a;
         ctx.strokeStyle = c;
-        ctx.lineWidth = Math.max(0.8, s * w);
+        ctx.lineWidth = Math.max(0.8, s * w * thick);
         ctx.stroke();
       }
     }
@@ -880,23 +1338,32 @@ var Renderer = (() => {
       ctx.fillText(text, x, y);
     }
 
-    /** 波次标题：细线加文字，不铺底，不挡最高一行的敌人 */
-    _banner(dt) {
+    /** 波次标题：细线加文字，不铺底，不挡最高一行的敌人。上面小字是第几波，大字是这一波的主题 */
+    _banner(dt, game) {
       if (!this.banner) return;
       const { ctx, s } = this;
       const { cols, rows } = this.cfg.grid;
-      this.banner.age += dt;
-      const { age, text, color } = this.banner;
-      if (age > 1.9) { this.banner = null; return; }
+      const b = this.banner;
+      b.age += dt;
+      const { age, color, life = 1.9 } = b;
+      if (age > life) { this.banner = null; return; }
+      if (b.wave !== undefined) {
+        const { name } = game.waves[b.wave] || {};
+        if (name) [b.small, b.text] = [b.text, name];
+        delete b.wave;
+      }
       const open = Math.min(1, age * 4);
       const x = this.X(cols / 2);
       const y = this.Y(rows - 2.2);
-      const half = s * 4.5 * open;
-      ctx.globalAlpha = Math.min(1, (1.9 - age) * 2.5) * open;
+      const half = s * (b.big ? 6 : 4.5) * open;
+      const tall = s * (b.big ? 0.95 : b.small ? 0.78 : 0.62);
+      ctx.globalAlpha = Math.min(1, (life - age) * 2.5) * open;
       ctx.fillStyle = color;
-      ctx.fillRect(x - half, y - s * 0.62, half * 2, 1.5);
-      ctx.fillRect(x - half, y + s * 0.62, half * 2, 1.5);
-      this._text(text, x, y, s * 0.78, '#ffffff');
+      ctx.fillRect(x - half, y - tall, half * 2, 1.5);
+      ctx.fillRect(x - half, y + tall, half * 2, 1.5);
+      const pop = b.big && !calm ? 1 + 0.5 * Math.max(0, 1 - age / 0.25) : 1; // 巢主登场时砸进来
+      if (b.small) this._text(b.small, x, y - s * (b.big ? 0.58 : 0.42), Math.max(11, s * 0.36), color);
+      this._text(b.text, x, y + (b.small ? s * 0.22 : 0), s * (b.big ? 0.95 : 0.78) * pop, '#ffffff');
       ctx.globalAlpha = 1;
     }
   }

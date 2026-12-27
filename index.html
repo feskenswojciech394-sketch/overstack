@@ -31,6 +31,8 @@
     <aside id="skills">
       <button id="skill-move" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.500h7v7h-7zM7 10V4h10v13M13 13.500l4 4 4-4"/></svg><em></em></span><b>挪动</b><small></small></button>
       <button id="skill-freeze" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.500l15.6 9M19.8 7.500l-15.6 9M9.5 4.500L12 7l2.5-2.500M9.5 19.500L12 17l2.5 2.5"/></svg><em></em></span><b>冰冻</b><small></small></button>
+      <button id="skill-bomb" type="button" class="skill" hidden><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.500h8M9 2.500v4h6v-4M9 6.500c-2.500 2-3.500 4.500-3.500 7.500 0 3.500 3 6 6.500 7.500 3.500-1.500 6.500-4 6.500-7.500 0-3-1-5.500-3.500-7.500M6 12h12"/></svg><em></em></span><b>投弹</b><small></small></button>
+      <button id="skill-ray" type="button" class="skill" hidden><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M8.500 3v13M15.500 3v13M12 5v14M3.500 20.500h17M5 14.500l-2 3M19 14.500l2 3"/></svg><em></em></span><b>射线</b><small></small></button>
       <button id="barrier" type="button" class="skill"><span class="ico"><canvas width="128" height="128"></canvas><em></em></span><b>路障</b><small></small></button>
       <button id="stash" type="button" class="skill none" hidden><span class="ico"><canvas width="128" height="128"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v7h16v-7M12 4v10M8 10.500l4 4 4-4"/></svg></span><b>暂存</b><small></small></button>
     </aside>
@@ -41,6 +43,7 @@
     </aside>
 
     <div id="stage">
+      <div id="next" hidden><p>下一波<b id="next-name"></b></p><div id="next-foes"></div><button id="next-go" type="button"><b>立刻开战</b><small id="next-bonus"></small></button></div>
       <div id="comms" role="status"><span class="xian" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><p><b>弦</b><span id="comms-text"></span></p></div>
       <p id="toast" role="status"></p>
     </div>
@@ -126,8 +129,8 @@
   <section class="overlay shade" id="sortie" hidden>
     <div class="card">
       <div id="stages" role="group" aria-label="选关"></div>
-      <div class="intel"><div id="stage-foes"></div><p id="stage-tip"></p></div>
-      <div class="squad-head"><h2>编队</h2><b id="squad-count"></b><small>带得少，容易凑齐</small><b id="star-left"></b></div>
+      <div class="intel"><div id="stage-foes"></div><p id="stage-tip"></p><div id="stage-gift"></div></div>
+      <div class="squad-head"><h2>编队</h2><b id="squad-count"></b><small id="squad-hint"></small><b id="star-left"></b></div>
       <div id="squad" role="group" aria-label="选模块"></div>
       <div class="detail">
         <button id="sortie-back" type="button">返回</button>
@@ -156,7 +159,7 @@
       <label class="opt"><span><b>救场机制</b><small>保底、补给、最后防线</small></span><input type="checkbox" role="switch" id="set-rescue"></label>
       </div>
       <label class="opt"><span><b>音乐</b><small>关掉只留音效</small></span><input type="checkbox" role="switch" id="set-music"></label>
-      <label class="opt"><span><b>全部解锁</b><small>五关和所有模块直接开放，不影响进度</small></span><input type="checkbox" role="switch" id="set-all"></label>
+      <label class="opt"><span><b>全部解锁</b><small>所有关卡和模块直接开放，不影响进度</small></span><input type="checkbox" role="switch" id="set-all"></label>
       <div class="row end"><small id="settings-note" hidden>改玩法选项会重开这一局</small><button type="button" id="settings-cancel">取消</button><button type="submit" class="primary" id="settings-ok"></button></div>
     </form>
   </section>
@@ -174,12 +177,17 @@
     <div class="card codex">
       <div class="bar"><h2>异种档案</h2><button id="codex-close" type="button" aria-label="关闭档案" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="scroll">
+        <p id="codex-elite"></p>
         <ul id="codex-foes" class="entries"></ul>
         <h3>防御模块</h3>
         <ul id="codex-blocks" class="entries"></ul>
+        <h3>技能</h3>
+        <ul id="codex-skills" class="entries"></ul>
       </div>
     </div>
   </section>
+
+  <section class="overlay" id="drop" hidden></section>
 
   <section class="overlay shade" id="result" hidden>
     <div class="card wide">

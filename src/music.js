@@ -2,6 +2,7 @@
  *
  * 全曲只有一个主题动机：A–E–B 两次五度往上跳，落在 C，节奏是 3+3+2。
  * 主界面完整唱出来，准备阶段只露片段，战斗里缩短成短句，最后一波全力奏出，
+ * 巢主在场时被它的低吼（A 和降 B 来回碾）压住，只冒得出半句，
  * 胜利时最后一个音改成升 C（转为大调），失败时没能升上去，往下掉到降 B。
  *
  * 结构：SECTIONS 是写好的段落（和弦 + 旋律 + 副旋律），FORMS 决定每个场景怎么排段落和配器。
@@ -13,7 +14,7 @@ var Music = (() => {
   const CHORDS = {
     Am: ['A', 'A3 C4 E4 B4'], F: ['F', 'A3 C4 F4 G4'], C: ['C', 'G3 C4 E4 G4'], G: ['G', 'G3 B3 D4 A4'],
     Dm: ['D', 'A3 C4 D4 F4'], Em: ['E', 'G3 B3 D4 E4'], Es: ['E', 'A3 B3 E4 B4'], E: ['E', 'G#3 B3 E4 B4'],
-    Bb: ['Bb', 'Bb3 D4 F4 A4'], Gm: ['G', 'Bb3 D4 F4 G4'], Am7: ['A', 'A3 C4 E4 G4'], Bbt: ['Bb', 'Bb3 D4 F4 Bb4'], A7: ['A', 'A3 C#4 E4 G4'],
+    Bb: ['Bb', 'Bb3 D4 F4 A4'], Gm: ['G', 'Bb3 D4 F4 G4'], Am7: ['A', 'A3 C4 E4 G4'], Bbt: ['Bb', 'Bb3 D4 F4 Bb4'], Adim: ['A', 'A3 C4 Eb4 A4'], A7: ['A', 'A3 C#4 E4 G4'],
     'D/F#': ['F#', 'A3 D4 F#4 A4'], 'C/E': ['E', 'G3 C4 E4 G4'], A: ['A', 'A3 C#4 E4 B4'], D: ['A', 'A3 D4 F#4 A4'],
     A5: ['A', 'A3 E4 A4 E5'],
   };
@@ -77,6 +78,18 @@ var Music = (() => {
       lead: 'E5:16|F5:16|G5:16|A5:16|B5:16|C6:16|D6:16|E6:12 D6:4',
       low: 'A3:6 E4:6 C4:4|Bb3:6 F4:6 D4:4|C4:6 G4:6 E4:4|D4:6 A4:6 F4:4|E4:6 B4:6 G4:4|F4:6 C5:6 A4:4|G4:6 D5:6 B4:4|G#4:6 E5:6 B4:4',
     },
+    // 巢主：低音 A 和降 B 来回碾，主题冒头半句又被按回去
+    K: {
+      chords: 'Am7 Am7 Bbt Adim Am7 Am Bbt E',
+      lead: 'A4:3 A4:3 Bb4:2 A4:6 .:2|.:8 A4:3 C5:3 Bb4:2|Bb4:3 Bb4:3 D5:2 F5:6 .:2|Eb5:6 D5:2 C5:4 A4:4|A4:3 E5:3 B5:2 C6:6 .:2|.:8 B5:3 G5:3 E5:2|F5:6 D5:6 Bb4:4|G#4:6 B4:6 E5:4',
+      low: 'A3:16|A3:8 C4:8|Bb3:16|A3:8 Eb4:8|A3:16|E4:16|D4:16|B3:8 G#3:8',
+    },
+    // 它蓄力时的喘息段：只剩心跳似的重击，和弦半音往上顶
+    K2: {
+      chords: 'Am Bbt Am Bbt Dm Bbt Es E',
+      lead: '.:16|Bb4:12 A4:4|.:16|Bb4:8 F5:8|F5:12 E5:4|D5:12 F5:4|E5:16|G#5:12 B5:4',
+      low: 'A3:16|Bb3:16|C4:16|D4:16|F4:16|D4:16|E4:16|E4:16',
+    },
     won: {
       chords: 'G D/F# F C/E Dm E A A',
       lead: 'G4:6 D5:6 A5:4|A5:8 F#5:4 D5:4|A4:6 E5:6 C6:4|G5:12 E5:4|F5:6 A5:6 D6:4|B5:8 G#5:4 E5:4|A4:6 E5:6 B5:4|C#6:16',
@@ -134,6 +147,10 @@ var Music = (() => {
     storm: [
       ['kick', '9..8..8.9..8..6.', 0], ['snare', '....9.......9..3', 0], ['hat', '5353535353535353', 0], ['tom', '......6.......65', 0.1],
       ['ohat', '..5...5...5...5.', 0.3], ['snare', '..2....3.3....5.', 0.45], ['kick', '....7.......7...', 0.6], ['metal', '...4..4...4..4..', 0.7],
+    ],
+    siege: [
+      ['kick', '9...9...9...9.7.', 0], ['tom', '6.4.6.4.6.4.6.65', 0], ['snare', '........9.......', 0], ['metal', '6.....5...6.....', 0], ['hat', '4.4.4.4.4.4.4.4.', 0],
+      ['snare', '..2...3...2..345', 0.3], ['ohat', '..5...5...5...5.', 0.4], ['kick', '..5...5...5...6.', 0.55], ['hat', '.3.3.3.3.3.3.3.3', 0.6],
     ],
     // 段落最后一小节的过门
     fill1: [['kick', '9.....8.........', 0], ['snare', '....8...4.456.78', 0], ['hat', '5.3.5.3.........', 0]],
@@ -203,6 +220,17 @@ var Music = (() => {
         ];
       },
     },
+    // 和 final 同速，换过去拍子不断
+    boss: {
+      bpm: 132,
+      form: (pass) => [
+        s('K', { lead: 'square', oct: -1, bass: 'sixteen', arp: 'cross', drums: 'siege', low: 1, crash: 1, fill: 'fill2', pad: 1.2 }),
+        s('K', { lead: 'hero', bass: 'sixteen', arp: 'roll', drums: 'storm', low: 1, crash: 0.8, fill: 'fill3' }),
+        s('K2', { lead: 'soft', bass: 'heart', arp: 'three', drums: 'half', low: 1, crash: 0.8, rise: 2, fill: 'roll', pad: 1.3 }),
+        s('K', { lead: 'hero', bass: 'gallop', arp: 'wide', drums: 'siege', low: 1, crash: 1, up: 1, fill: 'fill1' }),
+        s(pass % 2 ? 'M' : 'X', { lead: 'square', bass: 'sixteen', arp: 'climb', drums: 'storm', low: 1, crash: 0.8, rise: 2, fill: 'roll' }),
+      ],
+    },
     won: {
       bpm: 88,
       form: (pass) => (pass
@@ -223,6 +251,7 @@ var Music = (() => {
     prep: { gain: 1, pad: 0.05, bass: 0.21, arp: 0.24, lead: 0.12, low: 0.08, drum: 0.3, echo: 0.3, room: 0.32, cut: [800, 1800] },
     battle: { gain: 1, pad: 0.045, bass: 0.24, arp: 0.24, lead: 0.11, low: 0.075, drum: 0.36, echo: 0.24, room: 0.22, cut: [900, 2600] },
     final: { gain: 0.93, pad: 0.045, bass: 0.21, arp: 0.2, lead: 0.13, low: 0.085, drum: 0.33, echo: 0.22, room: 0.25, cut: [1300, 3000] },
+    boss: { gain: 0.9, pad: 0.055, bass: 0.23, arp: 0.18, lead: 0.12, low: 0.1, drum: 0.33, echo: 0.2, room: 0.28, cut: [1100, 2700] },
     won: { gain: 1, pad: 0.065, bass: 0.18, arp: 0.22, lead: 0.13, low: 0.1, drum: 0.3, echo: 0.36, room: 0.5, cut: [1500, 1500] },
     lost: { gain: 1, pad: 0.06, bass: 0.16, arp: 0.2, lead: 0.12, low: 0.05, drum: 0.3, echo: 0.42, room: 0.6, cut: [700, 700], sway: 0.3 },
   };
@@ -436,6 +465,7 @@ var Music = (() => {
     return rig;
   }
 
+  const FIGHT = new Set(['battle', 'final', 'boss']);
   const calm = (name) => name === 'title' || name === 'won' || name === 'lost';
 
   function fadeRig(rig, t, time) {
@@ -629,7 +659,7 @@ var Music = (() => {
       if (c !== '.') {
         const m = chord.arp[Number(c)] + up;
         const vel = (i % 4 === 0 ? 0.85 : 0.6) * (0.62 + 0.38 * x) * thin;
-        const voice = part.arp === 'drops' ? VOICES.bell : rig.name === 'final' ? VOICES.spark : VOICES.pluck; // 最后一波声部最多，琶音省一个振荡器
+        const voice = part.arp === 'drops' ? VOICES.bell : rig.name === 'final' || rig.name === 'boss' ? VOICES.spark : VOICES.pluck; // 最后一波和巢主声部最多，琶音省一个振荡器
         note(i % 4 < 2 ? rig.arpL : rig.arpR, voice, t, sixteenth * 0.9, m, vel);
         put('arp', m, sixteenth);
         const high = ramp(x, 0.5, 0.95);
@@ -682,7 +712,7 @@ var Music = (() => {
   function begin(name, t) {
     if (cur) {
       if (cur.name === 'battle' && !calm(name)) battlePos = cur.pass * 8 + cur.index + 1;
-      fadeRig(cur, t, name === 'battle' || name === 'final' ? 0.12 : name === 'lost' ? 0.3 : 0.5);
+      fadeRig(cur, t, FIGHT.has(name) ? 0.12 : name === 'lost' ? 0.3 : 0.5);
     }
     cur = name ? makeRig(name, t) : null;
     if (name === 'battle') {
@@ -745,8 +775,8 @@ var Music = (() => {
     if (!cur) { pending = { name, at: 0 }; return; }
     if (cur.name === name) { pending = null; return; }
     const now = ac.currentTime, len = 15 / cur.spec.bpm;
-    const urgent = !name || name === 'battle' || name === 'final' || name === 'won' || name === 'lost';
-    const fight = name === 'battle' || name === 'final';
+    const fight = FIGHT.has(name);
+    const urgent = !name || fight || name === 'won' || name === 'lost';
     const grid = urgent ? 4 : cur.spec.bpm < 90 ? 8 : 16;
     let at = nextT, step = cur.step;
     while (step % grid || at < now + (fight ? 0.7 : 0.05)) { step++; at += len; }

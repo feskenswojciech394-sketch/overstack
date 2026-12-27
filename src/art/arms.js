@@ -134,6 +134,75 @@ var Arms = (() => {
     if (busy) halo(g, 0.35, 0, 0.17, '#ffffff', `${color}aa`, clear(color));
   }
 
+  // ---------- 投下的炸弹 ----------
+
+  /** 头朝下：钢壳弹体、一圈警示色、四片尾翼 */
+  function shellBody(g, color) {
+    for (const d of [-1, 1]) poly(g, [[d * 0.05, -0.26], [d * 0.24, -0.44], [d * 0.24, -0.26], [d * 0.13, -0.08]], '#5b6a77', 0.026);
+    const hull = [[-0.12, -0.3], [0.12, -0.3], [0.2, -0.1], [0.2, 0.12], [0.1, 0.34], [0, 0.42], [-0.1, 0.34], [-0.2, 0.12], [-0.2, -0.1]];
+    poly(g, hull, ramp(g, -0.2, 0, 0.2, 0, '#f4fafc', '#9fb1bd', '#4a5966', '#2a343e'), 0.03);
+    poly(g, [[-0.2, -0.06], [0.2, -0.06], [0.2, 0.08], [-0.2, 0.08]], color);
+    for (const x of [-0.17, -0.03, 0.11]) poly(g, [[x, -0.06], [x + 0.07, -0.06], [x + 0.03, 0.08], [x - 0.04, 0.08]], '#121a20');
+    poly(g, [[-0.02, -0.42], [0.02, -0.42], [0.02, -0.28], [-0.02, -0.28]], '#dbe6ec', 0.02);
+  }
+
+  // ---------- 黏液 ----------
+
+  // 每一档是一层从顶上挂下来的黏液：[横向位置, 挂到多低, 多宽]，越往后越薄
+  const GOO = [
+    [[-0.36, 0.3, 0.13], [-0.12, 0.06, 0.15], [0.12, 0.36, 0.12], [0.35, 0.14, 0.14]],
+    [[-0.36, 0.08, 0.12], [-0.12, -0.12, 0.14], [0.12, 0.16, 0.11], [0.35, -0.04, 0.13]],
+    [[-0.36, -0.16, 0.1], [-0.12, -0.26, 0.12], [0.12, -0.08, 0.09], [0.35, -0.22, 0.11]],
+  ];
+  function gooSheet(g, color, stage) {
+    const drips = GOO[stage];
+    const base = -0.3 - stage * 0.04; // 挂帘的根部
+    const shape = (grow) => {
+      g.beginPath();
+      g.moveTo(-0.5 - grow, -0.4);
+      g.quadraticCurveTo(-0.48, -0.56 - grow, -0.24, -0.53 - grow);
+      g.quadraticCurveTo(0, -0.62 - grow, 0.22, -0.54 - grow);
+      g.quadraticCurveTo(0.49, -0.56 - grow, 0.5 + grow, -0.4);
+      g.lineTo(0.5 + grow, base);
+      for (const [x, low, w] of [...drips].reverse()) {
+        const h = w / 2 + grow;
+        g.quadraticCurveTo(x + h, base + 0.02, x + h, Math.max(base + 0.05, low - h));
+        g.arc(x, Math.max(base + 0.05, low - h), h, 0, Math.PI);
+        g.quadraticCurveTo(x - h, base + 0.02, x - h - 0.05, base);
+      }
+      g.lineTo(-0.5 - grow, base);
+      g.closePath();
+    };
+    shape(0.02); g.fillStyle = 'rgba(3,26,12,.6)'; g.fill();
+    // 里面的方块要认得出来：越往下越透
+    shape(0); g.save(); g.clip();
+    g.fillStyle = ramp(g, 0, -0.58, 0, 0.4, `${color}f2`, `${color}b8`, `${color}8c`);
+    g.fillRect(-0.6, -0.7, 1.2, 1.2);
+    g.fillStyle = 'rgba(2,60,26,.3)';
+    for (const [x, low, w] of drips) { g.beginPath(); g.ellipse(x + w * 0.2, low - w * 0.6, w * 0.26, w * 0.7, 0, 0, TAU); g.fill(); }
+    g.restore();
+    // 高光和气泡
+    g.strokeStyle = 'rgba(255,255,255,.85)';
+    g.lineWidth = 0.035;
+    g.beginPath(); g.moveTo(-0.38, -0.46); g.quadraticCurveTo(-0.24, -0.5, -0.1, -0.47); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.8)';
+    for (const [x, low, w] of drips) { g.beginPath(); g.ellipse(x - w * 0.18, low - w * 0.7, w * 0.11, w * 0.24, 0, 0, TAU); g.fill(); }
+    g.strokeStyle = 'rgba(235,255,240,.7)';
+    g.lineWidth = 0.018;
+    for (const [x, y, r] of [[0.2, -0.42, 0.045], [0.31, -0.36, 0.028], [-0.27, -0.33, 0.032]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); }
+  }
+  function gooDrop(g, color) {
+    g.beginPath();
+    g.moveTo(0, -0.13);
+    g.quadraticCurveTo(0.075, 0, 0.06, 0.045);
+    g.arc(0, 0.045, 0.06, 0, Math.PI);
+    g.quadraticCurveTo(-0.075, 0, 0, -0.13);
+    g.fillStyle = color; g.strokeStyle = 'rgba(3,26,12,.6)'; g.lineWidth = 0.03;
+    g.stroke(); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.85)';
+    g.beginPath(); g.arc(-0.02, 0.03, 0.017, 0, TAU); g.fill();
+  }
+
   return {
     /** 弹丸。(dx, dy) 是飞行方向，屏幕坐标 */
     shot(ctx, attack, x, y, dx, dy, s, color) {
@@ -144,6 +213,51 @@ var Arms = (() => {
       ctx.translate(x, y);
       ctx.rotate(Math.atan2(dy, dx));
       put(ctx, p, s);
+      ctx.restore();
+    },
+
+    /** 玩家投下的炸弹，头朝下，(x, y) 是弹体正中 */
+    shell(ctx, x, y, s, color) {
+      const p = sprite(cell(ctx, s), `shell|${color}`, 0.7, 1.05, 0.35, 0.54, (g) => shellBody(g, color));
+      ctx.save();
+      ctx.translate(x, y);
+      put(ctx, p, s);
+      ctx.restore();
+    },
+
+    /**
+     * 盖在方块上的黏液，(x, y) 是方块正中。left 是还剩几成：越少挂得越短、越薄；still 时不往下滴。
+     * seed 让相邻的方块左右相反、滴得不一样齐
+     */
+    goo(ctx, x, y, s, color, left, t, seed, still) {
+      const px = cell(ctx, s);
+      const stage = left > 0.6 ? 0 : left > 0.28 ? 1 : 2;
+      const sheet = sprite(px, `goo|${color}|${stage}`, 1.12, 1.12, 0.56, 0.66, (g) => gooSheet(g, color, stage));
+      const drop = sprite(px, `drop|${color}`, 0.24, 0.34, 0.12, 0.2, (g) => gooDrop(g, color));
+      const flip = seed % 2 ? -1 : 1;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(flip, 1);
+      ctx.globalAlpha = Math.min(1, 0.45 + left * 2.5);
+      const sag = still ? 0 : 0.012 * Math.sin(t * 2.4 + seed);
+      ctx.save();
+      ctx.scale(1, 1 + sag); // 慢慢往下坠
+      put(ctx, sheet, s);
+      ctx.restore();
+      if (!still) {
+        for (let i = 0; i < 2; i++) {
+          const [hx, low] = GOO[stage][(i * 2 + (seed % 3 ? 0 : 1)) % 4];
+          const k = (t * 0.55 + i * 0.5 + seed * 0.37) % 1;
+          const y0 = low - 0.02;
+          const y1 = 0.5;
+          if (y1 - y0 < 0.1) continue;
+          ctx.save();
+          ctx.globalAlpha *= k < 0.75 ? 1 : (1 - k) * 4;
+          ctx.translate(hx * s, (y0 + (y1 - y0) * k * k) * s);
+          put(ctx, drop, s);
+          ctx.restore();
+        }
+      }
       ctx.restore();
     },
 
