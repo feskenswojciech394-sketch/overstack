@@ -526,7 +526,9 @@
     const pics = [
       [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(d, 0))],
       [...Array.from({ length: merge }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
-      [tile(c, 0), tile(c, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(c, 0), tile(c, 0)],
+      // 左右各两块、中间空着，第五块落进去，直接变高级的
+      [el('span', { className: 'five' }, ...Array.from({ length: jump }, () => tile(c, 0)), arrow('M12 2v18M5 13l7 7 7-7')),
+        arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(c, merges.find((m) => m.up > 1).up), { className: 'big' })],
       [tile('barrier', 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
     ];
     const fill = { merge, shield, jump, level: maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };

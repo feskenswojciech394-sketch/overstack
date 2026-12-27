@@ -8,7 +8,7 @@ var Sound = (() => {
   let musicOn = true;
   const syncMusic = () => Music.setVolume(musicOn && !muted ? 1 : 0); // 静音时音乐也不再计算
   const lastAt = {};
-  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, cut: 0.12, intercept: 0.08, mineBlast: 0.08, shieldBreak: 0.1, land: 0.05, heal: 0.6 };
+  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, cut: 0.12, intercept: 0.1, mineBlast: 0.14, shieldBreak: 0.12, lance: 0.15, land: 0.05, heal: 0.6 };
 
   function build() {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -129,24 +129,31 @@ var Sound = (() => {
     place: () => burst(500, 0.16, { type: 'bandpass', to: 1500, vol: 0.05 }),
     move: () => burst(500, 0.2, { type: 'bandpass', to: 1500, vol: 0.06 }),
     land: () => { tone(120, 0.12, { to: 52, vol: 0.2 }); burst(1900, 0.05, { vol: 0.07 }); },
-    // 三个音依次共振，连锁和高等级会往上移
+    // 合几块就依次响几个音，连锁和高等级整体往上移。四合一收尾是护盾合拢的亮声，五合一多一记低音和长尾音
     merge: (e) => {
-      const up = (e.chain - 1) * 3 + (e.level - 1) * 5;
-      [0, 7, 12].forEach((n, i) => tone(294 * 2 ** ((n + up) / 12), 0.5, { delay: i * 0.055, vol: 0.09, fm: [2.01, 1.1], wet: true }));
+      const up = Math.min(12, (e.chain - 1) * 3 + (e.level - 1) * 5);
+      const { count, shield, up: rise } = e.tier;
+      const big = rise > 1;
+      const note = (n) => { const f = 294 * 2 ** ((n + up) / 12); return f > 1800 ? f / 2 : f; }; // 太高会刺耳，降一个八度
+      [0, 7, 12, 19, 24].slice(0, count).forEach((n, i) => tone(note(n), 0.5 + i * (big ? 0.24 : 0.06), { delay: i * 0.055, vol: i > 2 ? 0.075 : 0.09, fm: [2.01, 1.1], wet: true }));
       tone(73, 0.4, { vol: 0.16, to: 110 });
-      if (e.tier.up > 1) [19, 24].forEach((n, i) => tone(294 * 2 ** ((n + up) / 12), 0.7, { delay: 0.18 + i * 0.07, vol: 0.08, fm: [2.01, 1.1], wet: true }));
-      if (e.tier.shield) { burst(900, 0.5, { type: 'bandpass', vol: 0.05, to: 4200, q: 3, attack: 0.12, wet: true }); tone(1175, 0.6, { vol: 0.035, delay: 0.16, fm: [1.5, 0.3], wet: true }); }
+      if (shield) {
+        burst(700, 0.62, { type: 'bandpass', vol: 0.11, to: 3000, q: 2, delay: 0.12, attack: 0.3, wet: true });
+        tone(note(24), 0.8, { vol: 0.05, delay: 0.3, attack: 0.05, fm: [1.5, 0.35], wet: true });
+      }
+      if (big) {
+        tone(110, 0.8, { vol: 0.14, to: 49, delay: 0.24 });
+        burst(400, 0.5, { type: 'bandpass', vol: 0.1, to: 2200, q: 1.2, attack: 0.24, wet: true });
+      }
     },
     laser: () => tone(1500, 0.09, { type: 'sawtooth', vol: 0.014, to: 380 }),
     pulse: () => { tone(85, 0.3, { vol: 0.13, to: 38 }); burst(260, 0.22, { vol: 0.05, to: 900 }); },
-    shoot: (e) => {
-      if (e.heavy) { tone(190, 0.24, { type: 'sawtooth', vol: 0.05, to: 48 }); burst(3200, 0.16, { vol: 0.09, to: 300 }); }
-      else burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 });
-    },
-    intercept: () => { burst(3400, 0.09, { type: 'bandpass', vol: 0.07, to: 1200, q: 2 }); tone(1320, 0.12, { vol: 0.03, to: 660 }); },
+    shoot: () => burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 }),
+    lance: () => { tone(190, 0.24, { type: 'sawtooth', vol: 0.04, to: 48 }); burst(2600, 0.16, { vol: 0.06, to: 300 }); },
+    intercept: () => { burst(3400, 0.09, { type: 'bandpass', vol: 0.06, to: 1200, q: 2 }); tone(1320, 0.12, { vol: 0.025, to: 660 }); },
     cut: () => burst(4200, 0.08, { type: 'bandpass', vol: 0.03, to: 2600, q: 7 }),
-    mineBlast: () => { tone(105, 0.3, { vol: 0.16, to: 34 }); burst(1000, 0.26, { vol: 0.1, to: 120 }); },
-    shieldBreak: () => { burst(5200, 0.26, { type: 'highpass', vol: 0.05, to: 2400, wet: true }); tone(988, 0.25, { vol: 0.04, to: 370, fm: [2.76, 0.8] }); },
+    mineBlast: () => { tone(120, 0.26, { vol: 0.11, to: 40 }); burst(1200, 0.24, { vol: 0.08, to: 140 }); },
+    shieldBreak: () => { burst(4200, 0.26, { type: 'bandpass', vol: 0.06, to: 1800, q: 1.2, wet: true }); tone(988, 0.25, { vol: 0.035, to: 370, fm: [2.76, 0.8] }); },
     kill: () => { burst(1100, 0.13, { type: 'bandpass', vol: 0.11, to: 240, q: 5 }); tone(330, 0.14, { vol: 0.03, to: 95, fm: [0.37, 1.4] }); },
     blast: () => { tone(130, 0.4, { vol: 0.2, to: 30 }); burst(1500, 0.38, { vol: 0.16, to: 110 }); },
     blockBreak: () => { burst(2400, 0.2, { type: 'bandpass', vol: 0.12, to: 500, q: 1.4 }); tone(410, 0.24, { vol: 0.05, to: 130, fm: [1.41, 1.6] }); },
@@ -195,10 +202,11 @@ var Sound = (() => {
     consume(events) {
       const seen = new Set(); // 同一帧同一种声音只响一次
       for (const e of events) {
-        if (seen.has(e.type)) continue;
-        seen.add(e.type);
-        if (e.type === 'lastStand') Music.duck();
-        fire(e.type, e);
+        const name = e.type === 'shoot' && e.heavy ? 'lance' : e.type; // 单算一种，免得被密集的普通开火盖住
+        if (seen.has(name)) continue;
+        seen.add(name);
+        if (name === 'lastStand') Music.duck();
+        fire(name, e);
       }
     },
   };

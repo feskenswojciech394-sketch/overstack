@@ -8,6 +8,7 @@ var Renderer = (() => {
   const BASE = 1.9;  // 基地占的宽度（格）
   const MERGE = '#ff9a3c'; // “能合成”的提示色，和队列里的“可合成”标记一致
   const SHIELD = '#8df1ff';
+  const MAX_FX = 360;      // 同时存在的特效上限
   const BACK_FPS = 20;     // 背景只有缓慢的雾和微光，不必每帧重画
   const FONT = 'system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -33,6 +34,8 @@ var Renderer = (() => {
       this.hit = 0;      // 基地受击，1 → 0
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
+      this.flinches = new WeakMap(); // 敌人 → 上次白闪的时刻
+      this.cutAt = -1;   // 上次画飞锯火花的时刻
       this.hints = { key: '', at: -1, cols: [] };
     }
 
@@ -81,42 +84,60 @@ var Renderer = (() => {
     // ---------- 特效 ----------
 
     consume(events) {
-      const add = (life, o) => this.fx.push({ ...o, life, age: 0 });
+      const add = (life, o, delay = 0) => this.fx.push({ ...o, life, age: -delay });
+      // 场面越乱火花越少，把名额留给看得懂的特效
       const burst = (x, y, color, n, speed, gravity = 0) => {
-        for (let i = 0; i < n; i++) {
+        const room = Math.min(1, Math.max(0, 2 - this.fx.length / (MAX_FX / 2))) * (calm ? 0.4 : 1);
+        for (let i = 0; i < n * room; i++) {
           const a = Math.random() * TAU;
           const v = speed * (0.4 + Math.random() * 0.6);
           add(0.35 + Math.random() * 0.25, { kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, gravity, color });
         }
       };
       const flash = (x, y, size, color, life = 0.25) => add(life, { kind: 'flash', x, y, size, color });
+      const ring = (x, y, range, color, life, o, delay) => add(life, { kind: 'wave', x, y, range, color, ...o }, delay);
+      const beams = new Map(); // 几道光束打同一个目标时错开一点，看得出有几道
       for (const e of events) {
         const color = e.color || this._foeColor(e.kind);
         switch (e.type) {
           case 'laser':
-            add(0.16, { ...e, kind: 'beam' });
-            flash(e.tx, e.ty, 0.7, e.color, 0.16);
+            {
+              const key = `${e.x},${e.y},${e.tx}`;
+              const n = beams.get(key) || 0;
+              beams.set(key, n + 1);
+              const off = Math.ceil(n / 2) * (n % 2 ? 0.17 : -0.17);
+              add(0.16, { ...e, ty: e.ty + off, y: e.y + off * 0.6, kind: 'beam', width: n ? 0.7 : 1 });
+              if (!n) flash(e.tx, e.ty, 0.7, e.color, 0.16);
+            }
             break;
           case 'intercept':
-            add(0.12, { ...e, kind: 'beam' });
-            flash(e.tx, e.ty, 1.1, e.color, 0.2);
-            burst(e.tx, e.ty, e.color, 6, 3.5);
+            add(0.14, { ...e, kind: 'beam', width: 0.5 });
+            flash(e.tx, e.ty, 1.2, '#ffffff', 0.18);
+            ring(e.tx, e.ty, 0.55, e.color, 0.28);
+            burst(e.tx, e.ty, e.color, 5, 3.5);
             break;
-          case 'cut': burst(e.x, e.y, '#ffe6b0', 3, 4, 8); break;
+          case 'cut':
+            if (this.clock - this.cutAt < 0.05) break; // 飞锯一多，火花只挑着画
+            this.cutAt = this.clock;
+            burst(e.x, e.y, '#ffe6b0', 3, 4, 8);
+            break;
           case 'mineBlast':
-            flash(e.x, e.y, e.range * 1.9, e.color, 0.3);
-            add(0.35, { kind: 'wave', x: e.x, y: e.y, range: e.range, color: e.color });
-            burst(e.x, e.y, e.color, 9, 5, 9);
+            flash(e.x, e.y + 0.1, e.range * 2, '#ffb45a', 0.28);
+            ring(e.x, 0, e.range, '#ffc46a', 0.35, { dome: true });
+            burst(e.x, e.y, '#ffd27a', 8, 5, 9);
+            add(0.4, { kind: 'dust', x: e.x, y: 0 });
             break;
           case 'shieldBreak':
-            flash(e.col + 0.5, e.row + 0.5, 1.8, SHIELD, 0.25);
-            burst(e.col + 0.5, e.row + 0.5, SHIELD, 12, 4);
+            flash(e.col + 0.5, e.row + 0.5, 1.6, SHIELD, 0.22);
+            ring(e.col + 0.5, e.row + 0.5, 0.95, SHIELD, 0.3);
+            burst(e.col + 0.5, e.row + 0.5, SHIELD, 11, 4.5, 6);
             break;
           case 'pulse': add(0.45, { ...e, kind: 'wave' }); break;
           case 'heal': add(0.5, { ...e, kind: 'mend' }); break;
           case 'hit':
             flash(e.x, e.y, e.heavy ? 1.7 : 0.9, color);
-            burst(e.x, e.y, color, e.heavy ? 11 : 5, e.heavy ? 5 : 3);
+            burst(e.x, e.y, color, e.heavy ? 9 : 5, e.heavy ? 5 : 3);
+            if (e.heavy) ring(e.x, e.y, 0.7, '#ffffff', 0.22);
             break;
           case 'kill': add(0.6, { kind: 'death', foe: e.kind, x: e.x, y: e.y, seed: Math.random() }); break;
           case 'foeHit':
@@ -141,15 +162,28 @@ var Renderer = (() => {
             const x = e.col + 0.5;
             const y = e.row + 0.5;
             for (const c of e.consumed) add(0.22, { kind: 'pull', x: c.col + 0.5, y: c.row + 0.5, tx: x, ty: y, type: e.block.type, level: e.level });
-            flash(x, y, 3, e.color, 0.4);
-            add(0.5, { kind: 'wave', x, y, range: 1.5, color: e.color });
-            burst(x, y, e.color, 14, 4.5);
-            if (e.tier.shield) add(0.6, { kind: 'wave', x, y, range: 1.1, color: SHIELD });
-            if (e.tier.up > 1) { flash(x, y, 5, '#ffffff', 0.35); add(0.7, { kind: 'wave', x, y, range: 2.6, color: e.color }); }
-            const rank = e.tier.up > 1 ? `直升 ${e.level} 级` : e.level > 1 ? `${e.level} 级` : '';
+            // 三档演出：三合一一圈；四合一再收拢一圈护盾；五合一加连线、光柱、双环和轻震
+            const jump = e.tier.up > 1;
+            flash(x, y, jump ? 3.6 : 2.6, e.color, 0.4);
+            ring(x, y, jump ? 2.1 : 1.4, e.color, 0.45);
+            burst(x, y, e.color, jump ? 22 : e.tier.shield ? 13 : 10, jump ? 6.5 : 4.5);
+            if (e.tier.shield) {
+              ring(x, y, 1.7, SHIELD, 0.32, { inward: true }, 0.06);
+              flash(x, y, 1.9, SHIELD, 0.5);
+            }
+            if (jump) {
+              for (const c of e.consumed) add(0.26, { kind: 'beam', x: c.col + 0.5, y: c.row + 0.5, tx: x, ty: y, color: e.color, width: 0.7 });
+              if (!calm) {
+                add(0.55, { kind: 'pillar', x, y, color: e.color }, 0.08);
+                ring(x, y, 2.9, e.color, 0.5, { thin: true }, 0.12);
+                this.shake = Math.max(this.shake, 0.45);
+              }
+            }
+            const rank = jump ? `直升 ${e.level} 级` : e.level > 1 ? `${e.level} 级` : '';
             const parts = [e.chain > 1 && `连锁 ×${e.chain}`, rank, e.tier.shield && '护盾'].filter(Boolean);
             const text = parts.join(' · ') || (e.air ? '空中合成' : '');
-            if (text) add(1.1, { kind: 'text', x, y: y + 0.6, text, color: e.color, size: e.chain > 1 ? 0.5 + e.chain * 0.1 : e.tier.up > 1 ? 0.62 : 0.5 });
+            const size = Math.min(0.85, e.chain > 1 ? 0.5 + e.chain * 0.08 : jump ? 0.64 : 0.48);
+            if (text) this._float(text, x, y + 0.95, jump ? '#ffffff' : e.tier.shield ? SHIELD : e.color, size);
             break;
           }
           case 'wave': this.banner = { text: `第 ${e.wave + 1} 次潮涌`, color: '#ff5a4a', age: 0 }; break;
@@ -160,7 +194,21 @@ var Renderer = (() => {
             break;
         }
       }
-      if (this.fx.length > 400) this.fx.splice(0, this.fx.length - 400);
+      if (this.fx.length > MAX_FX) this.fx.splice(0, this.fx.length - MAX_FX);
+    }
+
+    /** 飘字：和还没飘走的错开，不出场地 */
+    _float(text, x, y, color, size) {
+      const { rows, cols } = this.cfg.grid;
+      const half = text.length * size * 0.42; // 中英混排的大致半宽
+      const cx = Math.min(cols - half, Math.max(half, x));
+      const live = this.fx.filter((f) => f.kind === 'text' && f.age < f.life * 0.7);
+      const taken = (yy) => live.some((f) => Math.abs(f.x - cx) < half + f.half && Math.abs(f.y - yy) < 0.7);
+      const top = rows - 0.9;
+      let cy = Math.min(top, y);
+      while (cy < top && taken(cy)) cy += 0.35;
+      if (taken(cy)) for (cy = Math.min(top, y); cy > 0.5 && taken(cy);) cy -= 0.35;
+      this.fx.push({ kind: 'text', x: cx, y: cy, half, text, color, size, life: 1.1, age: 0 });
     }
 
     _foeColor(kind) {
@@ -253,6 +301,7 @@ var Renderer = (() => {
         ctx.fillRect(this.X(0), this.Y(rows), cols * s, rows * s);
       }
       this._banner(dt);
+      if (view.aim && view.type) this._aimLabel(game, view);
     }
 
     _back(danger, wave) {
@@ -335,8 +384,31 @@ var Renderer = (() => {
       ctx.drawImage(this._sprite(view.type, level), cx - size / 2, cy - size / 2, size, size);
       if (p.merge && p.tier.shield) Tiles.drawShield(ctx, cx, cy, s, { type: view.type, level }, 1);
       ctx.globalAlpha = 1;
-      const perk = p.merge && this._perk(p.tier);
-      if (perk) this._text(`${p.tier.count} 合 1 · ${perk}`, Math.min(this.X(this.cfg.grid.cols - 1.6), Math.max(this.X(1.6), cx)), cy - s * 0.78, s * 0.42, p.tier.shield ? SHIELD : MERGE);
+    }
+
+    /** 瞄准时写明这一下是几合一、多得什么。最后画，不会被方块和波次标题挡住 */
+    _aimLabel(game, { aim, type, level }) {
+      const p = game.board.preview(aim.col, type, level);
+      const perk = p && p.merge && this._perk(p.tier);
+      if (!perk) return;
+      const { s } = this;
+      const { cols, rows } = this.cfg.grid;
+      const up = p.row < rows - 2; // 上面让给箭头，太高了就写在下面
+      const x = Math.min(cols - 1.9, Math.max(1.9, aim.col + 0.5));
+      this._tag(`${p.tier.count} 合 1 · ${perk}`, this.X(x), this.Y(p.row + 0.5) + s * (up ? -0.86 : 0.86), Math.max(12, s * 0.4), p.tier.shield ? SHIELD : MERGE);
+    }
+
+    /** 带深色底的小标签 */
+    _tag(text, x, y, size, color, pad = 0.9) {
+      const { ctx } = this;
+      ctx.font = `800 ${size}px ${FONT}`;
+      const w = ctx.measureText(text).width + size * pad;
+      const h = size * 1.45;
+      ctx.fillStyle = 'rgba(3,12,16,.84)';
+      ctx.fillRect(x - w / 2, y - h / 2, w, h);
+      ctx.fillStyle = color;
+      ctx.fillRect(x - w / 2, y + h / 2 - 1.5, w, 1.5);
+      this._text(text, x, y, size, color);
     }
 
     /** 这一档比三合一多了什么 */
@@ -371,21 +443,27 @@ var Renderer = (() => {
       });
       ctx.stroke();
 
+      let tagged = -9;
       for (const { col, tier } of this.hints.cols) {
         const x = this.X(col + 0.5);
         const y = this.Y(rows) + s * (0.12 + 0.1 * beat);
-        ctx.globalAlpha = 0.14;
+        ctx.globalAlpha = tier.up > 1 ? 0.24 : tier.shield ? 0.18 : 0.12;
         ctx.fillStyle = MERGE;
         ctx.fillRect(this.X(col), this.Y(rows), s, rows * s);
         ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.moveTo(x - s * 0.3, y); ctx.lineTo(x, y + s * 0.16); ctx.lineTo(x + s * 0.3, y);
-        ctx.lineTo(x + s * 0.3, y + s * 0.18); ctx.lineTo(x, y + s * 0.36); ctx.lineTo(x - s * 0.3, y + s * 0.18);
-        ctx.closePath();
+        for (let i = 0; i < tier.up; i++) { // 升几级就几道箭头
+          const at = y + i * s * 0.22;
+          ctx.moveTo(x - s * 0.3, at); ctx.lineTo(x, at + s * 0.16); ctx.lineTo(x + s * 0.3, at);
+          ctx.lineTo(x + s * 0.3, at + s * (tier.up > 1 ? 0.13 : 0.18)); ctx.lineTo(x, at + s * (tier.up > 1 ? 0.29 : 0.36)); ctx.lineTo(x - s * 0.3, at + s * (tier.up > 1 ? 0.13 : 0.18));
+          ctx.closePath();
+        }
         ctx.fill();
         // 比三合一更划算的列，箭头下面写明
         const perk = this._perk(tier);
-        if (perk && !(view.aim && view.aim.col === col)) this._text(perk, x, y + s * 0.62, s * 0.3, tier.shield ? SHIELD : MERGE);
+        if (!perk || (view.aim && view.aim.col === col) || (s < 40 && col - tagged < 2)) continue; // 格子小就隔列写，免得挤成一串
+        tagged = col;
+        this._tag(perk, x, this.Y(rows) + s * 0.92, Math.max(9, s * 0.25), tier.shield ? SHIELD : MERGE, 0.3);
       }
       ctx.globalAlpha = 1;
     }
@@ -402,13 +480,22 @@ var Renderer = (() => {
       ctx.globalAlpha = 1;
     }
 
+    /** 受击白闪：连续挨打（飞锯贴着切、燃烧）时隔一阵才闪一下，免得一直是白的 */
+    _flinch(e) {
+      const f = this.flinches.get(e) || { hurt: 0, at: -9 };
+      if (e.hurt > f.hurt && this.clock - f.at > 0.4) f.at = this.clock;
+      f.hurt = e.hurt;
+      this.flinches.set(e, f);
+      return this.clock - f.at < 0.1;
+    }
+
     _enemy(e, game) {
       const { ctx, s } = this;
       const x = this.X(e.x);
       const y = this.Y(e.y);
       const r = e.radius * s;
       Foes.draw(ctx, e.kind, x, y, r, {
-        t: this.foeClock, seed: e.seed, biting: e.biting, hurt: e.hurt > 0,
+        t: this.foeClock, seed: e.seed, biting: e.biting, hurt: this._flinch(e),
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
       });
       if (e.burn > 0) Arms.fire(ctx, x, y + r * 0.5, r, this.clock, e.seed, e.burn);
@@ -422,7 +509,7 @@ var Renderer = (() => {
       for (const sh of game.shots) {
         const { attack } = sh.from;
         Arms.shot(ctx, attack, this.X(sh.x), this.Y(sh.y), sh.dx, -sh.dy, s, sh.color);
-        this._glow(sh.color, sh.x, sh.y, attack === 'burn' ? 1.3 : attack === 'guard' ? 0.5 : 0.8);
+if (attack !== 'lance' && attack !== 'guard') this._glow(sh.color, sh.x, sh.y, attack === 'burn' ? 0.65 : 0.4, 0.5); // 光团小而淡，别把弹体冲白
       }
       ctx.restore();
     }
@@ -432,6 +519,7 @@ var Renderer = (() => {
       ctx.save();
       for (const f of this.fx) {
         f.age += dt;
+        if (f.age < 0) continue; // 延后出场的
         const k = Math.min(1, f.age / f.life);
         const fade = 1 - k;
         const x = this.X(f.x);
@@ -443,18 +531,35 @@ var Renderer = (() => {
           for (const [w, c, a] of [[0.36, f.color, 0.25], [0.16, f.color, 0.8], [0.06, '#ffffff', 1]]) {
             ctx.globalAlpha = fade * a;
             ctx.strokeStyle = c;
-            ctx.lineWidth = s * w * (0.5 + fade * 0.5);
+            ctx.lineWidth = s * w * (f.width || 1) * (0.5 + fade * 0.5);
             ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
           }
         } else if (f.kind === 'wave') {
-          const r = f.range * s * (1 - fade * fade * 0.85);
+          // dome：贴地的爆炸只画上半圈；inward：往里收，收拢时最亮
+          const r = f.range * s * (f.inward ? 1 - k * 0.66 : 1 - fade * fade * 0.85);
+          const from = f.dome ? Math.PI : 0;
+          const shown = f.inward ? 0.3 + 0.7 * k : fade;
           ctx.strokeStyle = f.color;
           ctx.fillStyle = f.color;
-          ctx.globalAlpha = fade * 0.12;
-          ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-          ctx.globalAlpha = fade * 0.9;
-          ctx.lineWidth = s * 0.12 * fade + 1;
-          ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+          if (!f.thin && !f.inward) {
+            ctx.globalAlpha = shown * 0.12;
+            ctx.beginPath(); ctx.arc(x, y, r, from, TAU); ctx.fill();
+          }
+          ctx.globalAlpha = shown * (f.thin ? 0.55 : 0.9);
+          ctx.lineWidth = s * (f.thin ? 0.06 : 0.12) * shown + 1;
+          ctx.beginPath(); ctx.arc(x, y, r, from, TAU); ctx.stroke();
+        } else if (f.kind === 'pillar') {
+          // 五合一：一道光从落点冲到场地顶上，越往上越淡
+          const top = this.Y(this.cfg.grid.rows);
+          const g = ctx.createLinearGradient(0, y, 0, top);
+          g.addColorStop(0, f.color);
+          g.addColorStop(1, 'transparent');
+          ctx.fillStyle = g;
+          for (const [w, a] of [[1, 0.45], [0.42, 0.8]]) {
+            const wide = s * w * (0.35 + 0.65 * fade);
+            ctx.globalAlpha = fade * a;
+            ctx.fillRect(x - wide / 2, top, wide, y - top);
+          }
         } else if (f.kind === 'mend') {
           // 几个小十字从方块周围升起
           ctx.fillStyle = f.color;
@@ -490,8 +595,9 @@ var Renderer = (() => {
             const size = s * TILE * (1 - k * 0.6);
             ctx.drawImage(this._sprite(f.type, f.level), this.X(f.x + (f.tx - f.x) * k) - size / 2, this.Y(f.y + (f.ty - f.y) * k) - size / 2, size, size);
           } else if (f.kind === 'text') {
-            ctx.globalAlpha = Math.min(1, fade * 2);
-            this._text(f.text, x, this.Y(Math.min(this.cfg.grid.rows - 0.4, f.y + k * 0.7)), s * f.size, f.color);
+            ctx.globalAlpha = Math.min(1, fade * 2.5);
+            const pop = calm ? 1 : 1 + 0.35 * Math.max(0, 1 - f.age / 0.14); // 刚出来时顿一下
+            this._text(f.text, x, this.Y(f.y + k * 0.45), s * f.size * pop, f.color);
           }
         }
       }

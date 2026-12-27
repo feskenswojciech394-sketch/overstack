@@ -432,6 +432,42 @@ test('护盾先挨打，破了才掉血；带护盾的方块被吃掉，护盾�
   assert.deepEqual([g.board.get(7, 0).level, g.board.get(7, 0).shield], [2, 30]);
 });
 
+test('护盾和血一起被打穿：方块照样没了，只算损失一块', () => {
+  const g = make();
+  const b = put(g, 5, 'laser', 1);
+  b.shield = 5;
+  g._damageBlock(5, 0, b.maxHp + 5);
+  assert.equal(g.board.get(5, 0), null);
+  assert.equal(g.stats.lost, 1);
+});
+
+test('护盾跟着方块走：塌落、挪动后还在，维修不补护盾', () => {
+  const g = make();
+  put(g, 5, 'pulse');
+  const b = put(g, 5, 'laser', 1);
+  b.shield = 20;
+  g.board.remove(5, 0);
+  step(g, 1);
+  g.move(b.id, 7);
+  put(g, 8, 'repair', 1);
+  step(g, 3);
+  assert.equal(g.board.get(7, 0), b);
+  assert.equal(b.shield, 20);
+});
+
+test('统计：五合一从未激活直接到 2 级，只算激活一次；1 级再往上才算升级', () => {
+  const g = make();
+  for (const col of [0, 1, 3, 4]) put(g, col, 'laser');
+  g.move(put(g, 9, 'laser').id, 2);
+  step(g, 1);
+  assert.deepEqual([g.stats.activated, g.stats.upgraded, g.stats.maxLevel, g.stats.merges], [1, 0, 2, { 5: 1 }]);
+  g.cooldowns.move = 0;
+  for (const col of [6, 7]) put(g, col, 'pulse', 1);
+  g.move(put(g, 11, 'pulse', 1).id, 8);
+  step(g, 1);
+  assert.deepEqual([g.stats.activated, g.stats.upgraded, g.stats.merges], [1, 1, { 3: 1, 5: 1 }]);
+});
+
 // ---------- 每种武器的专长 ----------
 
 test('激光几级就几道光束，总伤害不变', () => {
@@ -456,6 +492,11 @@ test('鱼叉挑血最多的打，无视减伤；普通地面怪会被顶退，�
     g._strike(e, { from, damage: 0, color: '#fff' });
     assert.ok(Math.abs(e.x - x - moved) < 1e-9);
   }
+  // 身后是墙就顶不动，不会卡进墙里
+  small.x = 6.7;
+  put(g, 7, 'barrier', 1);
+  g._strike(small, { from, damage: 0, color: '#fff' });
+  assert.equal(small.x, 6.7);
 });
 
 test('机枪平时打怪，敌弹飞来时拦下', () => {
@@ -487,6 +528,35 @@ test('榴弹提前在墙外布雷，有上限；地面怪踩到才炸，飞行�
   assert.ok(foe.hp < foe.maxHp);
 });
 
+test('布雷会算提前量：雷不会全落在走动的敌人身后，占满名额停摆', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const g = make({}, seed);
+    put(g, 5, 'mortar', 3);
+    const wall = put(g, 6, 'barrier', 1);
+    wall.hp = wall.maxHp = 1e9;
+    const foe = enemy(g, 'ground', 14, { hp: 1e6 });
+    step(g, 12); // 走到墙前开始啃
+    assert.ok(foe.biting);
+    const { hp } = foe;
+    step(g, 6);
+    assert.ok(foe.hp < hp, `第 ${seed} 局停摆`);
+    assert.ok(g.mines.every((m) => m.x < foe.x + 1), '身后没有废雷');
+  }
+});
+
+test('布雷的方块没了，布下的雷还在；方块砸在雷上，雷就地引爆', () => {
+  const g = make();
+  put(g, 5, 'mortar', 1);
+  step(g, 10);
+  const [{ x }] = g.mines;
+  g.board.remove(5, 0);
+  step(g, 1);
+  assert.equal(g.mines.length, 2);
+  put(g, Math.floor(x), 'laser');
+  g.update(1 / 60);
+  assert.ok(g.mines.every((m) => Math.floor(m.x) !== Math.floor(x)));
+});
+
 test('飞锯：几级几片，追着敌人切；方块没了飞锯也没了', () => {
   const g = make();
   put(g, 5, 'saw', 2);
@@ -509,4 +579,30 @@ test('火焰：点着后持续掉血，燃烧期间减伤失效', () => {
   assert.equal(foe.hp, hp - 10, '10 点伤害没有被减');
   step(g, 1.1);
   assert.equal(foe.hp, hp - 10 - 6);
+});
+
+test('飞锯跟着方块：挪动后还在，升级后变多，被合成吃掉的那几片收走', () => {
+  const g = make();
+  const a = put(g, 3, 'saw', 1);
+  put(g, 4, 'saw', 1);
+  const c = put(g, 9, 'saw', 1);
+  g.update(1 / 60);
+  assert.equal(g.drones.length, 3);
+  g.move(c.id, 5);
+  g.update(1 / 60);
+  assert.equal(g.drones.length, 3, '还在半空，飞锯不收');
+  step(g, 1);
+  assert.equal(c.level, 2);
+  assert.ok(!g.board.find(a.id));
+  assert.deepEqual(g.drones.map((d) => d.owner), [c.id, c.id]);
+});
+
+test('烧死双生孢体：裂出来的幼体没着火', () => {
+  const g = make();
+  const foe = enemy(g, 'splitter', 9, { hp: 1 });
+  g._strike(foe, { from: { burn: { time: 3, dps: 6 } }, damage: 0, color: '#fff' });
+  step(g, 0.6);
+  assert.ok(foe.dead);
+  assert.equal(g.enemies.length, 2);
+  assert.ok(g.enemies.every((e) => e.kind === 'runner' && !e.burn));
 });

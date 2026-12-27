@@ -383,8 +383,7 @@ var Game = (() => {
       if (!this.settings.rescue || this.lastStandUsed || this.baseHp <= 0 || this.baseHp > this.cfg.base.hp * hpRatio) return false;
       this.lastStandUsed = true;
       this.stats.lastStandAt = this.time;
-      let front = this.board.cols - 1;
-      while (front >= 0 && !this.board.isBlocked(front)) front--;
+      const front = this._wallFrom(this.board.cols - 1);
       for (const e of this.enemies) {
         e.x = Math.max(e.x, Math.min(this.board.cols + 0.7, Math.max(e.x + pushBack, front + 1.5)));
         e.biting = false;
@@ -557,8 +556,9 @@ var Game = (() => {
         e.burn = burn.time;
       }
       const { fly, heavy } = this.cfg.enemies[e.kind];
-      if (push && !fly && !heavy) {
-        e.x = Math.min(this.board.cols + 0.7, e.x + push);
+      const back = Math.min(this.board.cols + 0.7, e.x + push);
+      if (push && !fly && !heavy && !this.board.isBlocked(Math.floor(back))) { // 身后是墙就顶不动，免得卡进墙里
+        e.x = back;
         e.biting = false;
       }
       this._damageEnemy(e, damage, from.attack === 'lance');
@@ -592,17 +592,27 @@ var Game = (() => {
 
     // ---------- 雷和飞锯 ----------
 
+    /** 从某一列往左找，第一堵墙在哪列；没有是 -1 */
+    _wallFrom(col) {
+      while (col >= 0 && !this.board.isBlocked(col)) col--;
+      return col;
+    }
+
     /** 有地面怪就扔到它脚下，没有就提前布在墙外 */
     _layMine(b, t, x, y) {
       if (this.mines.filter((m) => m.owner === b.id).length >= t.stock) return false;
-      let front = this.board.cols - 1;
-      while (front >= 0 && !this.board.isBlocked(front)) front--;
       const [e] = this._inRange(x, y, t.range, 'ground');
-      const near = front + 1.4;
+      const near = this._wallFrom(this.board.cols - 1) + 1.4;
       const far = Math.min(this.board.cols - 0.2, x + t.range);
       if (!e && far < near) return false; // 离墙外太远，够不着
-      const tx = e ? e.x : near + this.rng() * (far - near);
-      this.mines.push({ owner: b.id, x0: x, y0: y, x: tx, age: 0, flight: 0.55, damage: t.damage, blast: t.blast, color: t.color });
+      const flight = 0.55;
+      let tx = near + this.rng() * (far - near);
+      if (e) {
+        // 还在走的要算提前量，不然雷全落在它身后，占满名额就再也不扔了
+        const walking = !e.biting && !(this.freezeLeft > flight);
+        tx = walking ? Math.max(this._wallFrom(Math.floor(e.x)) + 1.3, e.x - this.cfg.enemies[e.kind].speed * flight) : e.x;
+      }
+      this.mines.push({ owner: b.id, x0: x, y0: y, x: tx, age: 0, flight, damage: t.damage, blast: t.blast, color: t.color });
       this.events.push({ type: 'shoot' });
       return true;
     }

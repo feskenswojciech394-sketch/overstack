@@ -144,9 +144,11 @@ header {
 
 /* 通讯和提示 */
 #stage { grid-area: stage; position: relative; }
-#comms { position: absolute; left: 8px; top: 0; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 8px; padding: 3px 16px 3px 5px; background: linear-gradient(90deg, rgba(5, 20, 24, .95) 70%, rgba(5, 20, 24, .7)); border-left: 2px solid var(--cyan); opacity: 0; transform: translateX(-10px); transition: opacity .18s, transform .18s; }
+/* 贴在地面线以下，不挡场地：顶行有合成箭头，格子里有方块 */
+#comms { position: absolute; left: 8px; bottom: 0; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 8px; padding: 1px 16px 1px 5px; background: linear-gradient(90deg, rgba(5, 20, 24, .95) 70%, rgba(5, 20, 24, .7)); border-left: 2px solid var(--cyan); opacity: 0; transform: translateX(-10px); transition: opacity .18s, transform .18s; }
 #comms.show { opacity: 1; transform: none; }
 #comms p { margin: 0; font-size: 14px; line-height: 1.35; }
+#comms .xian { height: 22px; width: 24px; } #comms .xian i { scale: 1 .7; }
 #comms p b { margin-right: 8px; color: var(--cyan); font-size: 13px; }
 #toast { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); margin: 0; padding: 6px 18px; background: rgba(4, 12, 15, .93); border: solid var(--hot); border-width: 0 2px; white-space: nowrap; opacity: 0; transition: opacity .2s; }
 #toast.show { opacity: 1; }
@@ -228,9 +230,9 @@ h1 svg { width: 100%; height: auto; overflow: visible; }
 
 /* 操作要领 */
 #brief .card { width: min(860px, 100%); }
-#brief-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+#brief-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr 1.35fr 1fr; gap: 16px; }
 #brief-list .pic { height: 92px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 2px; background: #060e11; border: 1px solid var(--hair); overflow: hidden; }
-#brief-list .pic canvas { flex: none; width: 32px; height: 32px; }
+#brief-list .pic canvas { flex: none; width: 30px; height: 30px; }
 #brief-list .pic .big { width: 48px; height: 48px; }
 #brief-list .pic svg { flex: none; width: 18px; margin: 0 4px; color: var(--cyan); }
 #brief-list .fall { display: grid; justify-items: center; grid-template-columns: repeat(3, auto); gap: 1px; }
@@ -238,6 +240,11 @@ h1 svg { width: 100%; height: auto; overflow: visible; }
 #brief-list .fall > :first-child, #brief-list .fall svg { grid-column: 2; }
 #brief-list .fall > :nth-child(3) { grid-column: 1; }
 #brief-list .fall svg { width: 14px; height: 14px; }
+/* 五合一：第三块悬在空位上方，箭头落进空位 */
+#brief-list .five { display: grid; grid-template-columns: repeat(5, auto); }
+#brief-list .five canvas { width: 26px; height: 26px; grid-row: 2; }
+#brief-list .five :nth-child(3) { grid-area: 1 / 3; }
+#brief-list .five svg { grid-area: 2 / 3; place-self: center; width: 14px; height: 14px; margin: 0; }
 #brief-list b { display: block; line-height: 1.3; }
 #brief-list p { text-wrap: pretty; margin: 4px 0 0; color: #a6bfc1; font-size: 14px; }
 
@@ -284,7 +291,7 @@ h3 { margin: 18px 0 4px; font-size: 16px; }
 #result.won #result-title { color: var(--cyan); }
 #result-story { flex: 1; margin-bottom: 4px; }
 #result-story p { margin: 0 0 6px; font-size: 15px; text-wrap: pretty; }
-#result-sub { margin: 0 0 6px; color: var(--dim); font-size: 13px; }
+#result-sub { text-wrap: balance; word-break: keep-all; margin: 0 0 6px; color: var(--dim); font-size: 13px; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; margin: 0 0 10px; }
 dl div { display: flex; justify-content: space-between; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--hair); font-size: 14px; }
 dt { color: var(--dim); white-space: nowrap; }
@@ -301,7 +308,7 @@ td { font-weight: 700; }
   #story-text p { font-size: 22px; } .cap { padding-bottom: 32px; }
   #slots b { font-size: 16px; } #slots canvas { width: min(calc(100cqw - 22px), calc(100cqh - 4px)); height: min(calc(100cqw - 22px), calc(100cqh - 4px)); }
   #slots em { height: 18px; line-height: 18px; font-size: 13px; }
-  .phase b { font-size: 18px; } #comms p { font-size: 16px; } .tools button { height: 42px; }
+  .phase b { font-size: 18px; } #comms { bottom: 12px; padding: 4px 18px 4px 6px; } #comms p { font-size: 16px; } #comms .xian { width: 30px; height: 30px; } #comms .xian i { scale: 1; } .tools button { height: 42px; }
   #brief-list .pic { height: 104px; }
 }
 /* 手机：旋转后短边是宽度，所以两个方向都要判断 */
@@ -318,13 +325,15 @@ td { font-weight: 700; }
   dl { margin-bottom: 4px; } dl div { padding: 3px 0; font-size: 13px; } th, td { padding: 2px 5px; }
   .card.wide { gap: 20px; } #result-title { font-size: 23px; } #result-story p { font-size: 14px; line-height: 1.4; }
   .entries canvas { width: 72px; height: 72px; } .entries p { font-size: 13px; }
-  #brief-list { gap: 14px; } #brief-list .pic { height: 78px; margin-bottom: 8px; }
+  #brief-list { gap: 14px; } #brief-list .pic { height: 74px; margin-bottom: 7px; } #brief-list p { font-size: 13px; line-height: 1.4; } #brief-list .pic { gap: 1px; } #brief-list .pic > canvas { width: 21px; height: 21px; } #brief-list .pic > .big { width: 36px; height: 36px; } #brief-list .pic > svg { width: 15px; margin: 0 2px; } #brief-list .five canvas { width: 20px; height: 20px; }
 }
 #app.tight #result-story p, #app.tight dl div, #app.tight table { font-size: 12.5px; }
 #app.tight .card.wide { grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); gap: 18px; padding: 10px 16px; } #app.tight dl { column-gap: 14px; }
 #app.tight .entries { grid-template-columns: 1fr; }
-#app.tight #brief-list .pic > canvas { width: 26px; height: 26px; } #app.tight #brief-list .pic > .big { width: 42px; height: 42px; } #app.tight #brief-list .pic svg { width: 16px; }
-#app.tight #brief-list p { font-size: 13px; }
+#app.tight #brief .card { padding: 9px 12px; } #app.tight #brief h2 { font-size: 18px; margin-bottom: 5px; } #app.tight #brief .row.end { margin-top: 6px; }
+#app.tight #brief-list { gap: 10px; } #app.tight #brief-list .pic { height: 66px; margin-bottom: 5px; } #app.tight #brief-list b { font-size: 14px; } #app.tight #brief-list p { margin-top: 2px; font-size: 12.5px; }
+#app.tight #brief-list .pic > canvas { width: 20px; height: 20px; } #app.tight #brief-list .pic > .big { width: 33px; height: 33px; } #app.tight #brief-list .pic > svg { width: 13px; margin: 0 2px; }
+#app.tight #brief-list .five canvas { width: 18px; height: 18px; } #app.tight #brief-list .fall canvas { width: 22px; height: 22px; }
 #app.tight #story-text p { font-size: 15px; }
 #app.tight .phase { min-width: 0; } #app.tight #waves { width: 150px; } #app.tight .tools button { width: 36px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

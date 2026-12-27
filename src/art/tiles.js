@@ -425,6 +425,101 @@ var Tiles = (() => {
     }
   }
 
+  // ---------- 护盾 ----------
+
+  /** 罩子的形状：比一格略大的圆角方 */
+  function dome(ctx, r, c = 0.2) {
+    ctx.beginPath();
+    ctx.moveTo(-r + c, -r);
+    for (const [x0, y0, x1, y1] of [[r, -r, r, r], [r, r, -r, r], [-r, r, -r, -r], [-r, -r, r, -r]]) ctx.arcTo(x0, y0, x1, y1, c);
+    ctx.closePath();
+  }
+  function shieldCanvas(px, big) {
+    const c = offscreen(big);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(px, 0, 0, px, big / 2, big / 2);
+    return [c, ctx];
+  }
+  function shieldFilm(px, big) {
+    const [c, ctx] = shieldCanvas(px, big);
+    for (const [w, a] of [[0.15, 0.1], [0.08, 0.2]]) { // 外圈散出去的光
+      dome(ctx, 0.52);
+      ctx.strokeStyle = `rgba(60,200,255,${a})`;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    }
+    ctx.save();
+    dome(ctx, 0.525);
+    ctx.clip();
+    const g = ctx.createRadialGradient(0, 0.04, 0.26, 0, 0, 0.74);
+    g.addColorStop(0, 'rgba(70,205,255,.05)');
+    g.addColorStop(0.45, 'rgba(80,215,255,.26)');
+    g.addColorStop(0.75, 'rgba(120,235,255,.62)');
+    g.addColorStop(1, 'rgba(200,250,255,.9)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-1, -1, 2, 2);
+    for (const [w, a] of [[0.16, 0.14], [0.1, 0.2], [0.05, 0.4]]) { // 贴边一层层亮起来
+      dome(ctx, 0.525);
+      ctx.strokeStyle = `rgba(130,238,255,${a})`;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    }
+    // 左上的反光
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 0.045;
+    ctx.beginPath(); ctx.arc(-0.24, -0.24, 0.2, Math.PI * 1.02, Math.PI * 1.42); ctx.stroke();
+    ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.moveTo(-0.08, -0.443); ctx.lineTo(0.02, -0.443); ctx.stroke();
+    ctx.restore();
+    return c;
+  }
+  /** 膜消退到哪里：一道中间亮、两头淡的光 */
+  function shieldLip(px) {
+    const c = offscreen(px);
+    c.height = Math.max(5, Math.round(px * 0.14));
+    const ctx = c.getContext('2d');
+    const h = c.height;
+    const down = ctx.createLinearGradient(0, 0, 0, h);
+    [[0, 0], [0.4, 0.45], [0.5, 1], [0.6, 0.45], [1, 0]].forEach(([k, a]) => down.addColorStop(k, `rgba(190,248,255,${a})`));
+    ctx.fillStyle = down;
+    ctx.fillRect(0, 0, px, h);
+    ctx.globalCompositeOperation = 'destination-in';
+    const across = ctx.createLinearGradient(0, 0, px, 0);
+    [[0, 0], [0.12, 1], [0.88, 1], [1, 0]].forEach(([k, a]) => across.addColorStop(k, `rgba(0,0,0,${a})`));
+    ctx.fillStyle = across;
+    ctx.fillRect(0, 0, px, h);
+    return c;
+  }
+  /** 膜上的六角网格，越靠边越清楚 */
+  function shieldMesh(px, big) {
+    const [c, ctx] = shieldCanvas(px, big);
+    ctx.save();
+    dome(ctx, 0.52);
+    ctx.clip();
+    ctx.strokeStyle = '#8df1ff';
+    ctx.lineWidth = 0.02;
+    const r = 0.135;
+    for (let row = -5; row <= 5; row++) {
+      for (let col = -4; col <= 4; col++) {
+        const cx = (col + (row & 1 ? 0.5 : 0)) * r * Math.sqrt(3);
+        const cy = row * r * 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) ctx.lineTo(cx + Math.sin((i / 6) * TAU) * r, cy + Math.cos((i / 6) * TAU) * r);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.globalCompositeOperation = 'destination-in';
+    const g = ctx.createRadialGradient(0, 0, 0.2, 0, 0, 0.66);
+    g.addColorStop(0, 'rgba(0,0,0,.1)');
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-1, -1, 2, 2);
+    return c;
+  }
+
   return {
     make,
     /** 登记画法：{ 图标名: (工具箱) => 画 } */
@@ -457,41 +552,32 @@ var Tiles = (() => {
       ctx.globalAlpha = 1;
     },
 
-    /** 护盾：沿方块轮廓外沿一圈光。ratio 是剩余比例，按比例缺口 */
-    drawShield(ctx, x, y, s, { type, level }, ratio) {
+    /** 护盾：罩住整格的能量膜，边上亮、中间透。ratio 是剩余比例，膜从上往下消退，空掉的部分只剩暗边 */
+    drawShield(ctx, x, y, s, { id = 0 }, ratio) {
       const px = Math.max(1, Math.round(s * (ctx.getTransform().a || 1)));
-      const big = Math.ceil(px * 1.3);
-      const layer = cached(`s${px}|${type}|${level}`, () => {
-        const white = offscreen(px);
-        const wc = white.getContext('2d');
-        wc.fillStyle = '#ffffff';
-        wc.fillRect(0, 0, px, px);
-        const solid = cut(white, type, level, px);
-        const c = offscreen(big);
-        const cc = c.getContext('2d');
-        const grow = (r) => {
-          for (let i = 0; i < 24; i++) cc.drawImage(solid, (big - px) / 2 + Math.cos((i / 24) * TAU) * r * px, (big - px) / 2 + Math.sin((i / 24) * TAU) * r * px);
-        };
-        grow(0.085);
-        cc.globalCompositeOperation = 'destination-out';
-        grow(0.035);
-        cc.globalCompositeOperation = 'source-in';
-        cc.fillStyle = '#8df1ff';
-        cc.fillRect(0, 0, big, big);
-        cc.globalCompositeOperation = 'destination-over'; // 里面罩一层很淡的光膜
-        cc.globalAlpha = 0.16;
-        cc.drawImage(solid, (big - px) / 2, (big - px) / 2);
-        return c;
-      });
+      const big = Math.ceil(px * 1.24);
+      const film = cached(`s${px}`, () => shieldFilm(px, big));
+      const mesh = cached(`h${px}`, () => shieldMesh(px, big));
       const w = (s * big) / px;
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.arc(x, y, s, -TAU / 4, -TAU / 4 + TAU * Math.min(1, Math.max(0.04, ratio)));
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(layer, x - w / 2, y - w / 2, w, w);
-      ctx.restore();
+      const [left, top] = [x - w / 2, y - w / 2];
+      const base = ctx.globalAlpha;
+      const cut = Math.round(big * (1 - Math.min(1, Math.max(0.12, ratio)))); // 上面空掉多少
+      const part = (img, from) => ctx.drawImage(img, 0, from, big, big - from, left, top + (from * w) / big, w, ((big - from) * w) / big);
+      if (cut) {
+        ctx.globalAlpha = base * 0.28;
+        ctx.drawImage(film, 0, 0, big, cut, left, top, w, (cut * w) / big);
+      }
+      ctx.globalAlpha = base;
+      part(film, cut);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = base * (0.35 + 0.3 * Math.sin(performance.now() / 420 + (id % 7)));
+      part(mesh, cut);
+      ctx.globalAlpha = base;
+      if (cut) { // 膜的上沿是一道亮线，看得出还剩多少
+        const lip = cached(`l${px}`, () => shieldLip(px));
+        ctx.drawImage(lip, x - s / 2, top + (cut * w) / big - (lip.height * s) / px / 2, s, (lip.height * s) / px);
+      }
+      ctx.globalCompositeOperation = 'source-over';
     },
 
     icon(canvas, typeId, level = 0) {

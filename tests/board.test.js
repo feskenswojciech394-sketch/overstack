@@ -39,6 +39,15 @@ function show(board) {
   }
   return out.join('\n');
 }
+/** 固定种子的随机数：rnd(n) 给出 0..n-1 */
+function random(seed) {
+  return (n) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+}
 const art = (s) => s.trim().split('\n').map((l) => l.trim()).join('\n');
 
 test('方块落到列顶；两个同种不合成', () => {
@@ -261,6 +270,39 @@ test('连上 6 个以上：只消耗最近的 5 个，多的留在原地', () =>
   assert.equal(board.stacks.flat().filter((b) => b.type === 'a' && b.level === 0).length, 2);
 });
 
+test('上限改成 5：各档照常，离上限只差一级时五合一退成四合一', () => {
+  for (const [from, to, left] of [[2, 4, 1], [3, 5, 1], [4, 5, 2]]) {
+    const { board, drop } = setup('AA.AA', { maxLevel: 5 });
+    board.forEach((b) => { b.level = from; });
+    drop(2, 'a', from);
+    board.settle();
+    assert.equal(board.get(2, 0).level, to);
+    assert.equal(board.stacks.flat().length, left);
+  }
+});
+
+test('空中也能五合一', () => {
+  const { board, drop, merges } = setup(`
+    aa.aa
+    bc.bc`);
+  drop(2, 'a');
+  board.settle();
+  assert.deepEqual([merges()[0].air, merges()[0].row, merges()[0].level, merges()[0].tier.count], [true, 1, 2, 5]);
+  assert.equal(show(board), 'bc2bc');
+});
+
+test('塌落触发的五合一：合成在居中那格', () => {
+  const { board, merges } = setup(`
+    ..a..
+    ..b..
+    aacaa`);
+  board.stacks[2].splice(0, 1); // 直接抽掉底下两块，让 a 掉进空位
+  board.remove(2, 0);
+  board.settle();
+  assert.equal(show(board), '..2..');
+  assert.deepEqual([merges().length, merges()[0].tier.count], [1, 5]);
+});
+
 test('横竖同时连上 4 个：形状不限，一起算', () => {
   const { board, drop, merges } = setup(`
     .ab
@@ -472,54 +514,58 @@ test('同一列连续快速投放，顺序不乱', () => {
     a`));
 });
 
-test('preview 与实际结果一致（随机对照）', () => {
-  let seed = 7;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
-  const { board, events, drop } = setup('......');
-  let mergesSeen = 0;
-  let airSeen = 0;
-  for (let i = 0; i < 12000; i++) {
-    const col = rnd(6);
-    if (rnd(4) === 0 && board.stacks[col].length) {
-      board.remove(col, rnd(board.stacks[col].length));
+test('preview 与实际结果一致：位置、档位、等级（随机对照）', () => {
+  const rnd = random(7);
+  for (const maxLevel of [3, 5]) {
+    const seen = { 3: 0, 4: 0, 5: 0, air: 0, none: 0 };
+    for (let i = 0; i < 4000; i++) {
+      const { board, events, drop } = setup('......', { maxLevel });
+      const type = 'a';
+      const level = maxLevel - 1 - rnd(3);
+      // 随机摆一个还没有东西可合的局面
+      for (let col = 0; col < 6; col++) {
+        for (let row = 0, h = rnd(4); row < h; row++) {
+          const same = rnd(3) && !board._group(col, row, type, level); // 三分之二是同种，摆不下就换一种
+          board.stacks[col].push({ id: 1000 + col * 10 + row, type: same ? type : 'bcde'[(col + row * 2) % 4], level });
+        }
+      }
+      const col = rnd(6);
+      const p = board.preview(col, type, level);
+      const block = drop(col, type, level);
       board.settle();
-      continue;
-    }
-    const type = 'abcd'[rnd(4)];
-    const level = rnd(3);
-    const p = board.preview(col, type, level);
-    if (!p) { board.remove(col, 0); board.settle(); continue; }
-    events.length = 0;
-    const block = drop(col, type, level);
-    board.settle();
-    const first = events.find((e) => e.type === 'merge');
-    if (p.merge) {
-      mergesSeen++;
-      if (p.air) airSeen++;
+      const first = events.find((e) => e.type === 'merge');
+      if (!p.merge) {
+        seen.none++;
+        assert.equal(first, undefined);
+        assert.equal(board.get(p.col, p.row), block);
+        continue;
+      }
+      seen[p.tier.count]++;
+      if (p.air) seen.air++;
       assert.equal(first.block, block);
       assert.deepEqual([first.col, first.row, first.air], [p.col, p.row, p.air]);
-    } else {
-      assert.equal(first, undefined);
-      assert.equal(board.get(p.col, p.row), block);
+      assert.deepEqual([first.tier, first.level, first.eaten.length], [p.tier, level + p.tier.up, p.tier.count - 1]);
+      assert.ok(first.level <= maxLevel);
     }
+    assert.ok(Object.values(seen).every((n) => n > 20), `样本太少：${JSON.stringify(seen)}`);
   }
-  assert.ok(mergesSeen > 100 && airSeen > 10, `样本太少：${mergesSeen}/${airSeen}`);
 });
 
 test('落定后场上不残留可合成的一组（随机压力测试）', () => {
-  let seed = 99;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
-  const { board, drop } = setup('........');
-  for (let i = 0; i < 4000; i++) {
-    const col = rnd(8);
-    if (rnd(3) === 0 && board.stacks[col].length) board.remove(col, rnd(board.stacks[col].length));
-    else if (board.canDrop(col)) drop(col, 'abc'[rnd(3)]);
-    if (rnd(3) === 0) board.update(rnd(10) / 60); // 故意在没落定时继续操作
-    if (rnd(5) === 0) {
-      board.settle();
-      board.forEach((b, c, r) => {
-        assert.equal(board._group(c, r, b.type, b.level), null, '残留可合成的一组');
-      });
+  const rnd = random(99);
+  for (const maxLevel of [3, 5]) {
+    const { board, drop } = setup('........', { maxLevel });
+    for (let i = 0; i < 4000; i++) {
+      const col = rnd(8);
+      if (rnd(3) === 0 && board.stacks[col].length) board.remove(col, rnd(board.stacks[col].length));
+      else if (board.canDrop(col)) drop(col, 'abc'[rnd(3)]);
+      if (rnd(3) === 0) board.update(rnd(10) / 60); // 故意在没落定时继续操作
+      if (rnd(5) === 0) {
+        board.settle();
+        board.forEach((b, c, r) => {
+          assert.equal(board._group(c, r, b.type, b.level), null, '残留可合成的一组');
+        });
+      }
     }
   }
 });
