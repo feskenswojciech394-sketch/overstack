@@ -9,7 +9,8 @@
 | `config.js` | 所有数值：场地、节奏、方块、等级、救场、敌人、波次、技能 |
 | `src/board.js` | 棋盘规则：下落、空中合成、塌落、连锁。独立模块，细节写在文件开头 |
 | `src/game.js` | 一局的逻辑：发牌、路障、敌人、波次、攻击、技能、统计。不碰画面 |
-| `src/art/tiles.js` | 方块 |
+| `src/art/tiles.js` | 方块的绘图工具、发光和损伤 |
+| `src/art/blocks.js` | 每种方块的画法 |
 | `src/art/foes.js` | 敌人 |
 | `src/art/scene.js` | 战场、基地、主界面背景 |
 | `src/render.js` | 把美术拼成画面：布局、瞄准和合成提示、弹道、特效 |
@@ -31,8 +32,8 @@
 ## 加一种方块
 
 1. `config.js` 的 `blocks` 加一条。`attack` 选现成的，字段说明在注释里；`special: true` 的不进随机队列。
-2. `src/art/tiles.js` 的 `CORES` 里加对应 `icon` 的核心轮廓，并选一种外壳 `shell`。核心的剪影要和已有的明显不同。
-   颜色在 `config.js`：`color` 是核心的霓虹色，`casing` 是外壳的灰调色，两者最好不同色系，否则没有亮点。
+2. `src/art/blocks.js` 里加一个和 `icon` 同名的画法，工具在 `tiles.js` 的 `toolbox`。轮廓和核心都要和已有的明显不同，每种只留几个大块面。
+   颜色在 `config.js`：`color` 是核心的霓虹色，`casing`、`trim` 是外壳的主色和配色，三个最好不同色系。未激活时的压暗、核心大小和发光由工具统一处理。
 3. 用了新的 `attack`，要在 `game.js` 的 `_act` 里实现，并在 `story.js` 的 `tiles` 里写说明。
 
 ## 加一种敌人

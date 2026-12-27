@@ -240,11 +240,8 @@ var Renderer = (() => {
       const cx = this.X(col + 0.5);
       const cy = this.Y(y + 0.5);
       ctx.drawImage(this._sprite(b.type, b.level), cx - size / 2, cy - size / 2, size, size);
-      if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b.hp / b.maxHp, b.id, b.level > 0);
-      if (b.hurt > 0) {
-        ctx.fillStyle = 'rgba(255,255,255,.3)';
-        ctx.fillRect(cx - s * 0.46, cy - s * 0.46, s * 0.92, s * 0.92);
-      }
+      if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b);
+      if (b.hurt > 0) Tiles.drawFlash(ctx, cx, cy, s, b);
       if (b.hp < b.maxHp) this._bar(cx, cy + s * 0.4, s * 0.7, b.hp / b.maxHp, '#e9fbff');
     }
 

@@ -33,7 +33,7 @@ var CONFIG = {
   },
 
   /*
-   * 每一级的倍率，下标就是等级。0 级是灰色未激活，只能当墙。
+   * 每一级的倍率，下标就是等级。0 级是未激活，只能当墙。
    * hp    血量 = 方块自己的 hp × 这个倍率
    * power 伤害或修复量倍率
    * speed 攻击频率倍率
@@ -81,24 +81,24 @@ var CONFIG = {
    *   laser   瞬间命中最近的敌人      pulse  以自己为中心的范围伤害
    *   missile 追踪弹，只打空中        heal   修复周围一圈方块
    *   bolt    简单追踪弹，空地都打    wall   不攻击，专门挨打
-   * hp 是灰块时的血量；icon 是 src/art/tiles.js 里的核心名；color 是核心和弹道的颜色，casing 是外壳颜色。
-   * startLevel 是投下时的等级，默认 0（灰块）；armor 是每次受击固定减伤，至少保留四分之一伤害。
+   * hp 是未激活时的血量；icon 是 src/art/tiles.js 里的核心名；color 是核心和弹道的颜色，casing 和 trim 是外壳的主色和配色。
+   * startLevel 是投下时的等级，默认 0（未激活）；armor 是每次受击固定减伤，至少保留四分之一伤害。
    */
   blocks: [
-    { id: 'laser',   name: '激光',   icon: 'laser',   color: '#ff3355', casing: '#6a4650', hp: 90, attack: 'laser',   cooldown: 0.55, damage: 7,  range: 5.5 },
-    { id: 'pulse',   name: '冲击波', icon: 'pulse',   color: '#ffb01f', casing: '#514d78', hp: 90, attack: 'pulse',   cooldown: 1.9,  damage: 17, range: 2.8 },
-    { id: 'missile', name: '导弹',   icon: 'missile', color: '#1fb6ff', casing: '#3d566f', hp: 90, attack: 'missile', cooldown: 1.6,  damage: 34, range: 9, speed: 9 },
-    { id: 'repair',  name: '维修',   icon: 'repair',  color: '#2ff08f', casing: '#3c625b', hp: 90, attack: 'heal',    cooldown: 1.2,  amount: 9, range: 1 },
+    { id: 'laser',   name: '激光',   icon: 'laser',   color: '#ff2f4f', casing: '#6e242d', trim: '#c39a62', hp: 90, attack: 'laser',   cooldown: 0.55, damage: 7,  range: 5.5 },
+    { id: 'pulse',   name: '冲击波', icon: 'pulse',   color: '#ffb01f', casing: '#5f479c', trim: '#b48c55', hp: 90, attack: 'pulse',   cooldown: 1.9,  damage: 17, range: 2.8 },
+    { id: 'missile', name: '导弹',   icon: 'missile', color: '#1fc8ff', casing: '#24528a', trim: '#b4c6cf', hp: 90, attack: 'missile', cooldown: 1.6,  damage: 34, range: 9, speed: 9 },
+    { id: 'repair',  name: '维修',   icon: 'repair',  color: '#35f58c', casing: '#25877f', trim: '#e6dab8', hp: 90, attack: 'heal',    cooldown: 1.2,  amount: 9, range: 1 },
 
-    { id: 'nail',    name: '钉枪',   icon: 'nail',    color: '#a96bff', casing: '#58506e', hp: 90, attack: 'bolt', cooldown: 1.0, damage: 13, range: 5,   speed: 11 },
-    { id: 'harpoon', name: '鱼叉',   icon: 'harpoon', color: '#ff5cc4', casing: '#48606a', hp: 90, attack: 'bolt', cooldown: 1.4, damage: 18, range: 5,   speed: 11 },
-    { id: 'gatling', name: '机枪',   icon: 'gatling', color: '#6f86ff', casing: '#675a50', hp: 90, attack: 'bolt', cooldown: 0.7, damage: 9,  range: 4.5, speed: 12 },
-    { id: 'mortar',  name: '榴弹',   icon: 'mortar',  color: '#e6f23a', casing: '#5a6040', hp: 90, attack: 'bolt', cooldown: 2.0, damage: 27, range: 6,   speed: 10 },
-    { id: 'saw',     name: '飞锯',   icon: 'saw',     color: '#2ce8dc', casing: '#5f4c66', hp: 90, attack: 'bolt', cooldown: 1.2, damage: 16, range: 5,   speed: 11 },
-    { id: 'flame',   name: '火焰',   icon: 'flame',   color: '#ff7a30', casing: '#6b5148', hp: 90, attack: 'bolt', cooldown: 1.6, damage: 21, range: 5.5, speed: 11 },
+    { id: 'nail',    name: '钉枪',   icon: 'nail',    color: '#b06bff', casing: '#a8683c', trim: '#64508c', hp: 90, attack: 'bolt', cooldown: 1.0, damage: 13, range: 5,   speed: 11 },
+    { id: 'harpoon', name: '鱼叉',   icon: 'harpoon', color: '#ff5cc4', casing: '#33707c', trim: '#b98aa4', hp: 90, attack: 'bolt', cooldown: 1.4, damage: 18, range: 5,   speed: 11 },
+    { id: 'gatling', name: '机枪',   icon: 'gatling', color: '#7f95ff', casing: '#a3483a', trim: '#56629e', hp: 90, attack: 'bolt', cooldown: 0.7, damage: 9,  range: 4.5, speed: 12 },
+    { id: 'mortar',  name: '榴弹',   icon: 'mortar',  color: '#e9f53a', casing: '#6c7a35', trim: '#2f6650', hp: 90, attack: 'bolt', cooldown: 2.0, damage: 27, range: 6,   speed: 10 },
+    { id: 'saw',     name: '飞锯',   icon: 'saw',     color: '#22f0e0', casing: '#8c4570', trim: '#c2a9b8', hp: 90, attack: 'bolt', cooldown: 1.2, damage: 16, range: 5,   speed: 11 },
+    { id: 'flame',   name: '火焰',   icon: 'flame',   color: '#ff7a2a', casing: '#45569a', trim: '#c4764a', hp: 90, attack: 'bolt', cooldown: 1.6, damage: 21, range: 5.5, speed: 11 },
 
     // 路障：不用凑三个，落地就能挡。三个相连照样升级，变得更厚
-    { id: 'barrier', name: '路障',   icon: 'barrier', color: '#ff8a1f', casing: '#514f54', hp: 240, attack: 'wall', special: true, startLevel: 1, armor: 2 },
+    { id: 'barrier', name: '路障',   icon: 'barrier', color: '#ffa040', casing: '#b8794e', trim: '#3d3547', hp: 240, attack: 'wall', special: true, startLevel: 1, armor: 2 },
   ],
 
   /*
@@ -115,7 +115,7 @@ var CONFIG = {
    */
   enemies: {
     ground:   { name: '裂颚体', desc: '爬到墙前就啃，成群结队', color: '#8f7bff', hp: 46, speed: 1.15, radius: 0.34, biteInterval: 0.8, biteDamage: 3.5, baseDamage: 2 },
-    // blastDamage 约等于普通灰块血量（90）的三分之一
+    // blastDamage 约等于普通方块血量（90）的三分之一
     jelly:    { name: '爆囊水母', desc: '撞到方块自爆', color: '#ff5fc8', fly: true, rows: [2, 3, 4, 5], hp: 40, speed: 1.35, radius: 0.32, blastDamage: 30, baseDamage: 2 },
     runner:   { name: '疾足幼体', desc: '跑得快，血少', color: '#ff8a3d', hp: 20, speed: 2.4, radius: 0.24, biteInterval: 0.5, biteDamage: 2, baseDamage: 1 },
     splitter: { name: '双生孢体', desc: '死后裂成 2 只疾足幼体', color: '#4fb4ff', hp: 60, speed: 0.95, radius: 0.38, biteInterval: 0.9, biteDamage: 3.5, baseDamage: 2, split: { kind: 'runner', count: 2 } },

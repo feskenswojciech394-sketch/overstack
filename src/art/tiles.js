@@ -1,7 +1,7 @@
 /*
  * 方块贴图。只负责画，不碰游戏状态。
- * 每块是一个厚外壳，正中一个深槽，槽里是几何核心。外壳用压暗的灰调色，核心用霓虹色，两个颜色拉开；
- * 0 级整块灰、核心熄灭，激活后先是槽底一小颗，等级越高越撑满。路障是一整块暗钢，不发光。
+ * 每块是一个厚外壳，正中一个深槽，槽里是几何核心；外壳两个颜色搭配，核心用霓虹色。
+ * 0 级压暗、核心熄灭，激活后先是槽底一小颗，等级越高越撑满。这里只有工具和损伤，每种方块的画法在 blocks.js。
  * 坐标单位都是格，方块中心是原点，光从左上来。
  */
 var Tiles = (() => {
@@ -173,226 +173,117 @@ var Tiles = (() => {
     const k = dip && i % 2 ? r * dip : r;
     return [Math.cos(a) * k, Math.sin(a) * k];
   });
-  const cross = (a) => [[-a, -1], [a, -1], [a, -a], [1, -a], [1, a], [a, a], [a, 1], [-a, 1], [-a, a], [-1, a], [-1, -a], [-a, -a]];
   const spin = (pts, q) => pts.map(([x, y]) => [[x, y], [-y, x], [-x, -y], [y, -x]][q]);
-  const four = (f) => [0, 1, 2, 3].forEach(f);
+  const flip = (pts) => pts.map(([x, y]) => [-x, y]).reverse();
 
-  /*
-   * pts 是 r = 1 时的核心轮廓，round 是圆角，at 是重心下移量，shell 是配哪种外壳。
-   * 核心是一层层往上垒的台阶，等级越高垒得越大越多。
-   */
-  const CORES = {
-    laser: { pts: [[0, -1.08], [1.12, 0.86], [-1.12, 0.86]], round: 0.24, at: 0.1, shell: 'mast' },
-    pulse: { pts: disc(0, 0, 1, 48), shell: 'reactor' },
-    missile: { pts: [[0, -1.2], [1.2, 0], [0, 1.2], [-1.2, 0]], round: 0.2, shell: 'hatch' },
-    repair: { pts: cross(0.4), round: 0.13, shell: 'dock' },
-    nail: { pts: ngon(6, 1.08, 0), round: 0.16, shell: 'mast' },
-    harpoon: { pts: ngon(5, 1.12), round: 0.18, at: 0.05, shell: 'dock' },
-    gatling: { pts: [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]], round: 0.2, shell: 'reactor' },
-    mortar: { pts: ngon(5, 1.24, -Math.PI / 2, 0.55), round: 0.1, at: 0.06, shell: 'dock' },
-    saw: { pts: ngon(8, 1.12, -Math.PI / 2, 0.72), round: 0.08, shell: 'hatch' },
-    flame: { pts: [[-0.95, -1], [0.95, -1], [0.34, 0], [0.95, 1], [-0.95, 1], [-0.34, 0]], round: 0.16, shell: 'mast' },
-  };
-
-  // ---------- 外壳 ----------
-
-  const O = 0.468; // 外壳半边长，留出黑轮廓
-
-  /** 四边中点各有一个缺口的方壳，w 半宽，d 深 */
-  const notched = (w, d, c = 0) => {
-    const side = [...(c ? [[-O + c, -O]] : [[-O, -O]]), [-w - d, -O], [-w, -O + d], [w, -O + d], [w + d, -O], ...(c ? [[O - c, -O]] : [])];
-    return [0, 1, 2, 3].flatMap((q) => spin(side, q));
-  };
-
-  /** 每种外壳都是同一个方块，只是缺口、压板、刻线的结构不同。都在槽外面，不和核心抢 */
-  const SHELLS = {
-    /** 尖塔：两块斜压板夹着中间，底部散热缝 */
-    mast(ctx, px, c) {
-      slab(ctx, px, notched(0.1, 0.035), 0.055, c);
-      for (const m of [-1, 1]) {
-        const p = [[m * 0.4, -0.4], [m * 0.15, -0.4], [m * 0.4, 0.06]];
-        slab(ctx, px, m < 0 ? p : [...p].reverse(), 0.04, lit(c, 0.14), { line: 0.012 });
-        bolt(ctx, px, m * 0.34, -0.335, 0.032, c);
-        seam(ctx, [[m * O, 0.3], [m * 0.41, 0.3]], c, 0.026);
-        seam(ctx, [[m * O, 0.23], [m * 0.41, 0.23]], c, 0.026);
-      }
-      pit(ctx, px, box(-0.13, 0.4, 0.13, 0.425), 0.012, c);
-    },
-    /** 反应堆：削角方壳，圆环压圈，一圈散热齿 */
-    reactor(ctx, px, c) {
-      slab(ctx, px, notched(0.055, 0.03, 0.09), 0.03, c);
-      four((q) => {
-        const p = spin([[-0.43, -0.34], [-0.34, -0.43], [-0.23, -0.43], ...arc(0, 0, 0.455, -2.06, -2.65, 8), [-0.43, -0.23]], q);
-        slab(ctx, px, p, 0.012, lit(c, 0.1), { line: 0.01 });
-      });
-      slab(ctx, px, disc(0, 0, 0.395, 60), 0, lit(c, -0.12), { line: 0.012, lift: 0.8 });
-      for (let i = 0; i < 24; i++) {
-        const a = ((i + 0.5) / 24) * TAU;
-        seam(ctx, [[Math.cos(a) * 0.355, Math.sin(a) * 0.355], [Math.cos(a) * 0.38, Math.sin(a) * 0.38]], c, 0.018);
-      }
-    },
-    /** 舱盖：四角三角压板，菱形开口 */
-    hatch(ctx, px, c) {
-      slab(ctx, px, notched(0.07, 0.045), 0.05, lit(c, -0.25));
-      four((q) => {
-        slab(ctx, px, spin([[-0.445, -0.445], [-0.085, -0.445], [-0.445, -0.085]], q), 0.035, lit(c, 0.06), { line: 0.014 });
-        const [[x, y]] = spin([[-0.362, -0.362]], q);
-        bolt(ctx, px, x, y, 0.034, c);
-        seam(ctx, spin([[-0.4, -0.225], [-0.225, -0.4]], q), c, 0.02);
-      });
-    },
-    /** 船坞：四个厚角垫，中间十字通道一直通到边上 */
-    dock(ctx, px, c) {
-      slab(ctx, px, notched(0.12, 0.03), 0.05, lit(c, -0.38));
-      four((q) => {
-        slab(ctx, px, spin([[-0.445, -0.445], [-0.165, -0.445], [-0.165, -0.165], [-0.445, -0.165]], q), 0.05, lit(c, 0.08), { line: 0.014 });
-        pit(ctx, px, spin([[-0.4, -0.4], [-0.29, -0.4], [-0.29, -0.365], [-0.365, -0.365], [-0.365, -0.29], [-0.4, -0.29]], q), 0.01, c);
-      });
-    },
-  };
-
-  // ---------- 组装 ----------
+  // ---------- 画方块用的工具箱 ----------
 
   const SOCKET = 0.3;
   const REACH = [0.15, 0.135, 0.205, 0.285, 0.3, 0.315]; // 核心大小：1 级只是槽底一小颗，3 级撑满整个槽
-  const DEAD = '#565b62'; // 没激活时的外壳：石墨灰
 
-  function draw(ctx, type, level, px) {
-    if (type.attack === 'wall') { drawWall(ctx, type, level, px); return; }
+  /** 没激活：保留自己的色相，压暗、降饱和，像断了电 */
+  const asleep = (c) => {
+    const [r, g, b] = rgb(c);
+    const y = Math.round(r * 0.3 + g * 0.59 + b * 0.11);
+    const grey = `#${[y, y, y].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    return mix(mix(c, grey, 0.35), '#0b0f16', 0.3);
+  };
+
+  /** 每种方块的画法在 blocks.js，用这套工具画，所以光照和笔触是统一的 */
+  function toolbox(ctx, type, level, px) {
     const on = level > 0;
-    const core = CORES[type.icon] || CORES.nail;
-    const casing = on ? type.casing || '#4d5560' : DEAD;
-    const color = on ? type.color : '#3a3f45';
-    const shape = (r) => core.pts.map(([x, y]) => [x * r, (y + (core.at || 0)) * r + (core.at ? 0.01 : 0)]);
-    const round = (r) => (core.round || 0) * r;
+    const tone = (c) => (on ? c : asleep(c));
+    const k = {
+      ctx, px, level, on, tone,
+      casing: tone(type.casing || '#5a626c'),
+      trim: tone(type.trim || '#8d949c'),
+      color: type.color,
+      INK, TAU, SOCKET, mix, alpha, lit, box, disc, arc, ngon, move, inset, spin, flip,
+      path: (pts, r) => path(ctx, pts, r),
+      slab: (pts, r, c, opt) => slab(ctx, px, pts, r, c, opt),
+      pit: (pts, r, c, floor) => pit(ctx, px, pts, r, c, floor),
+      seam: (pts, c, w) => seam(ctx, pts, c, w),
+      bolt: (x, y, r, c) => bolt(ctx, px, x, y, r, c),
+      inner: (pts, r, c, blur, dx, dy) => inner(ctx, px, pts, r, c, blur, dx, dy),
+      /** 挖穿，露出背景；口子里留一道钢板厚度 */
+      punch(pts, r, c) {
+        path(ctx, pts, r);
+        ctx.fillStyle = lit(c, -0.6);
+        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        path(ctx, move(pts, 0.01, 0.028), r);
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fill();
+        ctx.restore();
+        path(ctx, pts, r);
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.03;
+        ctx.stroke();
+      },
+      /** 深槽加几何核心。shape(r) 返回大小为 r 的轮廓，round 是圆角占 r 的比例 */
+      core(shape, round = 0, { lip = k.casing, socket = SOCKET, reach = REACH } = {}) {
+        const color = on ? type.color : mix(asleep(type.color), '#0b0f16', 0.62);
+        const rim = 0.045;
+        slab(ctx, px, inset(shape(socket), -rim), round * socket + (round ? rim : 0), lit(lip, -0.2), { line: 0.012, lift: 0.9 });
+        const hole = shape(socket);
+        pit(ctx, px, hole, round * socket, lip);
+        const r = reach[level];
+        if (!on) {
+          slab(ctx, px, shape(r * 1.15), round * r, color, { line: 0.01, lift: 0.8 });
+          slab(ctx, px, shape(r * 0.6), round * r * 0.6, lit(color, 0.16), { line: 0.001, lift: 0.5 });
+          return;
+        }
+        glow(ctx, px, level, color, hole, round * socket, socket, r);
+        const deep = mix(color, '#12041c', 0.3);
+        const steps = [[1, deep], [0.84, color], [0.56, mix(color, '#ffffff', 0.26)]];
+        if (level > 1) steps.push([0.34, mix(color, '#ffffff', 0.5)]);
+        if (level > 2) steps.splice(2, 0, [0.7, mix(color, '#12041c', 0.12)]);
+        ctx.save();
+        ctx.shadowColor = color;
+        ctx.shadowBlur = px * (0.05 + level * 0.035);
+        path(ctx, shape(r), round * r);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+        for (const [n, c] of steps) {
+          const p = shape(r * n);
+          path(ctx, p, round * r * n);
+          ctx.fillStyle = vertical(ctx, p, [mix(c, '#ffffff', 0.1), c, mix(c, '#12041c', 0.1)]);
+          ctx.fill();
+        }
+        inner(ctx, px, shape(r), round * r, alpha('#ffffff', 0.5), 0.02, 0.004, 0.012);
+      },
+    };
+    return k;
+  }
 
-    SHELLS[core.shell](ctx, px, casing);
-
-    // 槽：一圈压边，里面是黑的
-    const lip = inset(shape(SOCKET), -0.045);
-    slab(ctx, px, lip, round(SOCKET) + 0.04, lit(casing, -0.2), { line: 0.012, lift: 0.9 });
-    const hole = shape(SOCKET);
-    pit(ctx, px, hole, round(SOCKET), casing);
-
-    const r = REACH[level];
-    if (!on) { // 熄灭的核心：槽底一块暗玻璃，勉强看得见
-      slab(ctx, px, shape(r * 1.15), round(r), color, { line: 0.01, lift: 0.8 });
-      slab(ctx, px, shape(r * 0.6), round(r * 0.6), lit(color, 0.16), { line: 0.001, lift: 0.5 });
-      return;
-    }
-
-    // 光先照亮槽壁，再漏到外壳上
+  /** 核心的光先照亮槽壁，再漏一点到外壳上（只落在已经画了东西的地方） */
+  function glow(ctx, px, level, color, hole, round, socket, r) {
     ctx.save();
-    path(ctx, hole, round(SOCKET));
+    path(ctx, hole, round);
     ctx.clip();
-    const well = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, SOCKET * 1.25);
+    const well = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, socket * 1.25);
     well.addColorStop(0, alpha(color, 0.34));
     well.addColorStop(1, alpha(color, 0.06));
     ctx.fillStyle = well;
     ctx.fillRect(-0.5, -0.5, 1, 1);
     ctx.restore();
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = 'source-atop';
     const spill = ctx.createRadialGradient(0, 0, 0.18, 0, 0, 0.52 + level * 0.03);
-    spill.addColorStop(0, alpha(color, 0.05 + level * 0.045));
+    spill.addColorStop(0, alpha(color, 0.06 + level * 0.02));
     spill.addColorStop(1, alpha(color, 0));
     ctx.fillStyle = spill;
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.62, 0, TAU);
-    ctx.fill();
+    ctx.fillRect(-0.6, -0.6, 1.2, 1.2);
     ctx.restore();
-
-    // 核心：由深到浅的台阶，颜色一直保持饱和，不冲成白
-    const deep = mix(color, '#12041c', 0.3);
-    const steps = [[1, deep], [0.84, color], [0.56, mix(color, '#ffffff', 0.26)]];
-    if (level > 1) steps.push([0.34, mix(color, '#ffffff', 0.5)]);
-    if (level > 2) steps.splice(2, 0, [0.7, mix(color, '#12041c', 0.12)]);
-    ctx.save();
-    ctx.shadowColor = color;
-    ctx.shadowBlur = px * (0.05 + level * 0.035);
-    path(ctx, shape(r), round(r));
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.restore();
-    for (const [k, c] of steps) {
-      const p = shape(r * k);
-      path(ctx, p, round(r * k));
-      ctx.fillStyle = vertical(ctx, p, [mix(c, '#ffffff', 0.1), c, mix(c, '#12041c', 0.1)]);
-      ctx.fill();
-    }
-    inner(ctx, px, shape(r), round(r), alpha('#ffffff', 0.5), 0.02, 0.004, 0.012);
   }
 
-  /*
-   * 路障：一整块厚重的深色钢，没有核心、不发光，和武器不是一类东西。只有铆钉和中心件是铜的。
-   * 1 级是镂空的交叉梁，2 级空隙填上装甲板，3 级整面焊死、再压两层加强板。
-   */
-  function drawWall(ctx, type, level, px) {
-    const c = level ? type.casing || '#4e4b4c' : DEAD;
-    const brass = level ? '#c07a3c' : '#6b7077';
-    /** 斜着扫过去的两道金属反光，只落在已经画好的钢面上 */
-    const shine = (pts, r, k = 1) => {
-      ctx.save();
-      path(ctx, pts, r);
-      ctx.clip();
-      ctx.globalCompositeOperation = 'source-atop';
-      const g = ctx.createLinearGradient(-0.42, -0.5, 0.42, 0.5);
-      for (const [at, a] of [[0, 0.1], [0.2, 0], [0.3, 0.2], [0.4, 0.2], [0.41, 0.03], [0.46, 0.12], [0.5, 0.12], [0.51, 0], [1, 0]]) g.addColorStop(at, `rgba(214,226,238,${a * k})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(-0.6, -0.6, 1.2, 1.2);
-      ctx.restore();
-    };
-    const rivet = (x, y, r) => {
-      pit(ctx, px, disc(x, y, r, 24), 0, c, INK);
-      slab(ctx, px, disc(x, y, r * 0.66, 24), 0, brass, { line: 0.004 });
-    };
-    const oct = (a, b) => [[-b, -a], [b, -a], [a, -b], [a, b], [b, a], [-b, a], [-a, b], [-a, -b]];
-    const body = box(-O, -O, O, O, 0.07);
-    slab(ctx, px, body, 0.03, c);
-
-    if (level < 3) {
-      const gap = [[-0.235, -0.345], [0.235, -0.345], [0.055, -0.165], [-0.055, -0.165]];
-      four((q) => {
-        const g = spin(gap, q);
-        if (level === 2) {
-          pit(ctx, px, g, 0.03, c, INK);
-          const p = inset(g, 0.024);
-          slab(ctx, px, p, 0.02, lit(c, -0.2), { line: 0.004 });
-          return;
-        }
-        // 先填上暗面当作钢板的厚度，再往下错开一点挖穿
-        path(ctx, g, 0.03);
-        ctx.fillStyle = lit(c, -0.6);
-        ctx.fill();
-        ctx.save();
-        ctx.clip();
-        path(ctx, move(g, 0.012, 0.03), 0.03);
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 0.014;
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.fill();
-        ctx.restore();
-        path(ctx, g, 0.03);
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 0.028;
-        ctx.stroke();
-      });
-      shine(body, 0.03);
-      // 中心节点
-      slab(ctx, px, oct(0.125, 0.055), 0.015, lit(c, 0.12), { line: 0.02 });
-      rivet(0, 0, 0.056);
-    } else {
-      shine(body, 0.03, 0.7);
-      four((q) => seam(ctx, spin([[-0.33, -0.33], [-0.27, -0.27]], q), c, 0.024));
-      slab(ctx, px, oct(0.385, 0.2), 0.03, lit(c, 0.05), { line: 0.024 });
-      shine(oct(0.385, 0.2), 0.03);
-      four((q) => { const [[x, y]] = spin([[0, -0.315]], q); pit(ctx, px, q % 2 ? box(x - 0.014, y - 0.09, x + 0.014, y + 0.09) : box(x - 0.09, y - 0.014, x + 0.09, y + 0.014), 0.012, c); });
-      slab(ctx, px, oct(0.235, 0.115), 0.025, lit(c, 0.16), { line: 0.024 });
-      shine(oct(0.235, 0.115), 0.025);
-      slab(ctx, px, oct(0.115, 0.05), 0.012, brass, { line: 0.018 });
-    }
-    four((q) => { const [[x, y]] = spin([[-0.375, -0.375]], q); rivet(x, y, 0.046); });
+  let BLOCKS = {};
+  function draw(ctx, type, level, px) {
+    const paint = BLOCKS[type.icon] || BLOCKS.nail;
+    if (paint) paint(toolbox(ctx, type, level, px));
   }
 
   // ---------- 缓存和对外接口 ----------
@@ -427,6 +318,17 @@ var Tiles = (() => {
     const c = offscreen(px);
     const ctx = c.getContext('2d');
     paintWreck(ctx, variant, stage, frame, px, live);
+    return c;
+  }
+
+  /** 把一张一格大的图裁成某种方块的轮廓 */
+  function cut(layer, type, level, px) {
+    const c = offscreen(px);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(layer, 0, 0);
+    ctx.globalCompositeOperation = 'destination-in';
+    const tile = make(type, level, px);
+    ctx.drawImage(tile, (px - tile.width) / 2, (px - tile.height) / 2);
     return c;
   }
 
@@ -525,16 +427,34 @@ var Tiles = (() => {
 
   return {
     make,
+    /** 登记画法：{ 图标名: (工具箱) => 画 } */
+    blocks(list) { BLOCKS = { ...BLOCKS, ...list }; cache = new Map(); },
     clear() { cache = new Map(); },
 
-    /** (x, y) 是方块中心，s 是一格边长 */
-    drawDamage(ctx, x, y, s, hpRatio, id = 0, live = true) {
-      if (!(hpRatio < 0.66)) return;
-      const stage = hpRatio < 0.33 ? 2 : 1;
+    /** 裂纹和烟熏，按方块自己的轮廓裁切。(x, y) 是方块中心，s 是一格边长 */
+    drawDamage(ctx, x, y, s, { id, type, level, hp, maxHp }) {
+      const stage = hp < maxHp * 0.33 ? 2 : 1;
       const v = Math.abs(id | 0) % VARIANTS;
+      const live = level > 0;
       const frame = live && stage > 1 ? Math.floor(performance.now() / 110 + v * 1.7) % FRAMES : 0;
       const px = Math.max(1, Math.round(s * (ctx.getTransform().a || 1)));
-      ctx.drawImage(cached(`d${v}|${stage}|${frame}|${px}|${live}`, () => wreck(v, stage, frame, px, live)), x - s / 2, y - s / 2, s, s);
+      const layer = cached(`d${v}|${stage}|${frame}|${px}|${type}|${level}`, () => cut(cached(`w${v}|${stage}|${frame}|${px}|${live}`, () => wreck(v, stage, frame, px, live)), type, level, px));
+      ctx.drawImage(layer, x - s / 2, y - s / 2, s, s);
+    },
+
+    /** 挨打时的白闪，形状和方块一样 */
+    drawFlash(ctx, x, y, s, { type, level }) {
+      const px = Math.max(1, Math.round(s * (ctx.getTransform().a || 1)));
+      const layer = cached(`f${px}|${type}|${level}`, () => {
+        const c = offscreen(px);
+        const cc = c.getContext('2d');
+        cc.fillStyle = '#ffffff';
+        cc.fillRect(0, 0, px, px);
+        return cut(c, type, level, px);
+      });
+      ctx.globalAlpha = 0.32;
+      ctx.drawImage(layer, x - s / 2, y - s / 2, s, s);
+      ctx.globalAlpha = 1;
     },
 
     icon(canvas, typeId, level = 0) {

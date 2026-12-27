@@ -44,7 +44,7 @@ var Game = (() => {
 
       this.stats = {
         placed: 0,
-        activated: 0,                      // 灰块合成 1 级的次数
+        activated: 0,                      // 未激活的合成 1 级的次数
         upgraded: 0,                       // 1 级以上继续升级的次数
         maxLevel: 0,
         lost: 0,                           // 被打掉的方块

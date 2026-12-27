@@ -11,7 +11,7 @@ var STORY = {
   // 操作要领，{merge} {level} {prep} {waves} 由 config 填
   brief: [
     { title: '选一块，点一列', text: '方块从那一列上方落下。按住可以滑动瞄准，松手才落。' },
-    { title: '{merge} 块同型相连就激活', text: '灰色是没通电的，只能当墙；亮起来的才会开火。同级再凑 {merge} 块继续升级，最高 {level} 级。' },
+    { title: '{merge} 块同型相连就激活', text: '暗的是没通电的，只能当墙；亮起来的才会开火。同级再凑 {merge} 块继续升级，最高 {level} 级。' },
     { title: '用路障顶在最前面', text: '左侧的路障自己会攒，落地就能挡。{prep} 秒后敌人从右边来，守住 {waves} 波。' },
   ],
 
