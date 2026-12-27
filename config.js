@@ -185,10 +185,10 @@ var CONFIG = {
       id: 'anchor', name: '七号锚地', gives: ['laser', 'plasma', 'repair'], skill: 'bomb', // 教学：只有三种，最容易凑齐
       waves: [
         { name: '先头', enemies: { ground: 9, jelly: 3 }, duration: 14, bursts: 2, hpMul: 1.8 },
-        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 7.5 },
-        { name: '空袭', enemies: { jelly: 30 }, duration: 18, bursts: 3, hpMul: 11.2 },
-        { name: '奔袭', enemies: { ground: 27, runner: 24 }, duration: 20, bursts: 2, hpMul: 13.8 },
-        { name: '合围', enemies: { ground: 30, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 13.5 },
+        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 6 },
+        { name: '空袭', enemies: { jelly: 30 }, duration: 18, bursts: 3, hpMul: 9 },
+        { name: '奔袭', enemies: { ground: 27, 'ground+': 3, runner: 24 }, duration: 20, bursts: 2, hpMul: 11 },
+        { name: '合围', enemies: { ground: 30, 'ground+': 3, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 10.8 },
       ],
     },
     {

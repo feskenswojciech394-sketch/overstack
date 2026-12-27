@@ -105,6 +105,7 @@
 
   let game = createGame();
   let running = false; // 主菜单、剧情、暂停、设置、结算时为 false
+  let bossFell = -99; // 巢主倒下的时刻
   let started = false; // false 时在主界面一侧，画布画标题背景
 
   // 操作状态
@@ -440,7 +441,7 @@
       }
       else if (e.type === 'lastStand') sayOnce('lastStand', true);
       else if (e.type === 'boss') sayOnce('bossIn');
-      else if (e.type === 'bossDown') sayOnce('bossDown', true);
+      else if (e.type === 'bossDown') { bossFell = game.time; sayOnce('bossDown', true); }
       else if (e.type === 'goo') sayOnce('goo');
       else if (e.type === 'callWave') { early = true; if (e.bonus) toast(`多发 ${e.bonus} 块`); }
       else if (e.type === 'wave') {
@@ -484,6 +485,7 @@
     move = tool = null;
     releasePointer();
     slots.fill(null);
+    bossFell = -99;
     started = true;
     running = true;
     app.classList.remove('title');
@@ -1075,7 +1077,8 @@
     const { id } = game.stage;
     if (game.phase === 'won') delete fails[id]; else fails[id] = (fails[id] || 0) + 1;
     saveProgress();
-    setTimeout(() => { if (started && game === ended) showResult(); }, 900); // 期间可能已经重开
+    const rest = game.time - bossFell < 2 ? 2400 : 900; // 巢主刚倒下：等它炸完再出结算
+    setTimeout(() => { if (started && game === ended) showResult(); }, rest); // 期间可能已经重开
   }
 
   function drawBattle(dt) {
