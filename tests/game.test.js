@@ -26,7 +26,7 @@ function enemy(g, kind, x, extra = {}) {
   g.wave = 0;
   g._spawn({ kind });
   const e = Object.assign(g.enemies.at(-1), { x }, extra);
-  if (extra.row !== undefined) e.y = extra.row + 0.5;
+  if (extra.row !== undefined) e.y = e.home = extra.row + 0.5;
   return e;
 }
 
@@ -139,16 +139,27 @@ test('地面怪啃掉底部的方块可以触发合成', () => {
   assert.equal(g.board.get(4, 0).level, 1, '塌落触发，合成在中间那列');
 });
 
+test('水母一窜一沉：高度和所在的行真的会变，不出场地，平均速度不变', () => {
+  const g = make();
+  const { bob, speed } = CONFIG.enemies.jelly;
+  const e = enemy(g, 'jelly', 13, { row: 5 });
+  const [ys, rows, x0] = [[], new Set(), e.x];
+  for (let i = 0; i < Math.round(bob.period * 120); i++) { g._updateEnemies(1 / 60); ys.push(e.y); rows.add(e.row); }
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - bob.height * 2) < 0.05);
+  assert.ok(rows.size > 1 && Math.max(...ys) + e.radius < CONFIG.grid.rows + 0.1);
+  assert.ok(Math.abs(x0 - e.x - speed * bob.period * 2) < 0.1);
+});
+
 test('水母：撞到同高度的方块自爆一次；够不着就飞到基地', () => {
   const g = make();
   for (let i = 0; i < 4; i++) put(g, 6, i % 2 ? 'plasma' : 'laser');
-  const hit = enemy(g, 'jelly', 9, { row: 3 });
-  const over = enemy(g, 'jelly', 9, { row: 4 });
+  const hit = enemy(g, 'jelly', 9, { row: 2 });
+  const over = enemy(g, 'jelly', 9, { row: 5 });
   step(g, 3);
   assert.ok(hit.dead);
   assert.equal(g.board.stacks[6].length, 4);
   const lost = g.board.stacks[6].map((b) => b.maxHp - b.hp);
-  assert.deepEqual(lost, [0, 0, 0, CONFIG.enemies.jelly.blastDamage], '只伤到撞上的那一块');
+  assert.deepEqual(lost.filter(Boolean), [CONFIG.enemies.jelly.blastDamage], '只伤到撞上的那一块');
   assert.equal(over.dead, undefined);
   step(g, 7);
   assert.ok(over.dead);

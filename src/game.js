@@ -337,6 +337,7 @@ var Game = (() => {
       return {
         id: this.nextId++, kind, row, hp, maxHp: hp, x,
         y: c.fly ? row + 0.5 : c.radius,
+        home: row + 0.5, bob: this.rng(), // 飞行怪绕着哪个高度起伏；起伏到哪了，0–1
         radius: c.radius,
         timer: 0, fired: 0, biting: false, hurt: 0, seed: this.rng(),
         shield, maxShield: shield, // 护膜
@@ -362,11 +363,12 @@ var Game = (() => {
         const c = this.cfg.enemies[e.kind];
         if (c.aura) this._shieldOthers(e, c.aura, dt);
         if (c.fly) {
+          const pace = c.bob ? this._bob(e, c.bob, dt) : 1;
           // 身体所在格（方块可能砸在头上）和前沿所在格
           const cells = [Math.floor(e.x), Math.floor(e.x - e.radius)];
           const col = cells.find((cc) => this.board.get(cc, e.row));
           if (col !== undefined) { this._blast(e, col, c); continue; }
-          e.x -= c.speed * dt;
+          e.x -= c.speed * pace * dt;
           if (c.shot) this._shoot(e, c.shot, Math.floor(e.x), dt);
         } else {
           this._walk(e, c, walls[Math.min(this.board.cols - 1, Math.floor(e.x))], dt);
@@ -378,6 +380,17 @@ var Game = (() => {
           if (this._lastStand()) return;
         }
       }
+    }
+
+    /** 上下起伏：快速窜上去，再慢慢沉下来。返回这一刻的前进速度倍率，一个来回平均是 1 */
+    _bob(e, { height, period, rise, surge }, dt) {
+      e.bob = (e.bob + dt / period) % 1;
+      const up = e.bob < rise;
+      const k = up ? e.bob / rise : (e.bob - rise) / (1 - rise);
+      const ease = k * k * (3 - 2 * k);
+      e.y = e.home + height * ((up ? ease : 1 - ease) * 2 - 1);
+      e.row = Math.min(this.board.rows - 1, Math.max(0, Math.floor(e.y)));
+      return 1 - surge + (up ? (surge * 2 * Math.sin(Math.PI * k) ** 2) / rise : 0);
     }
 
     /** 给身边的同伴套满护膜。不套自己和同类，免得两只互相续个没完 */

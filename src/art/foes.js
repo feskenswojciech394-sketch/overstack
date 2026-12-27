@@ -434,7 +434,7 @@ var Foes = (function build(isWorker) {
       const hips = [[-0.42, -0.98], [-0.02, -0.2], [0.42, 0.52], [0.8, 1.22]];
       for (const side of [-1, 1]) {
         hips.forEach(([hx, fx], i) => {
-          const [dx, up] = bite ? [0, 0] : step(p + i * 0.27 + (side > 0 ? 0.5 : 0), 0.2, 0.2);
+          const [dx, up] = bite ? [0, 0] : step(p + i * 0.27 + (side > 0 ? 0.5 : 0), 0.32, 0.2);
           limb(S, { hip: [hx + lunge, 0.34 + bob], foot: [fx + dx + side * 0.05, 0.98 - up - (side < 0 ? 0.09 : 0)], z: side * 0.45, a: 0.64, b: 0.86, r: 0.1, dir: i < 2 ? 1 : -1, mat: M.limb, tip: M.claw });
         });
       }
@@ -490,7 +490,7 @@ var Foes = (function build(isWorker) {
       for (const side of [-1, 1]) {
         for (let i = 1; i < N - 1; i++) {
           const k = i / (N - 1), [x, y] = at(k);
-          const [dx, up] = bite && k > 0.3 ? [0, 0] : step(p * (bite ? 1 : 1) - k * 1.7 + (side > 0 ? 0.5 : 0), 0.2, 0.2, 0.55);
+          const [dx, up] = bite && k > 0.3 ? [0, 0] : step(p - k * 1.7 + (side > 0 ? 0.5 : 0), 0.2, 0.2, 0.55);
           const fy = bite && k < 0.3 ? y + 0.42 : 0.99 - up - (side < 0 ? 0.08 : 0);
           const fx = x + 0.1 + dx + (k - 0.4) * 0.12;
           S.c(x, y + 0.06, side * 0.16, 0.055, lerp(x, fx, 0.4) - 0.09, lerp(y, fy, 0.32), side * 0.36, 0.045, M.limb);
@@ -540,7 +540,7 @@ var Foes = (function build(isWorker) {
       // 根须一样的伪足，末端盘在地上
       for (let i = 0; i < 9; i++) {
         const hx = -1.0 + i * 0.25, z = i % 2 ? 0.25 : -0.3, out = hx < 0 ? -1 : 1;
-        const [dx, up] = bite ? [0, 0] : step(p * 2 + i * 0.37, 0.12, 0.15);
+        const [dx, up] = bite ? [0, 0] : step(p * 4 + i * 0.37, 0.2, 0.15);
         const x = hx * 1.12 + dx, y = 0.98 - up - (i % 2 ? 0 : 0.07);
         S.tube([[hx * 0.78, 0.4, z], [hx * 0.95 + out * 0.07, 0.62, z], [x + out * 0.02, y - 0.16, z], [x - 0.02, y - 0.03, z], [x - 0.15, y, z]], 0.13, 0.018, M.root);
       }
@@ -624,7 +624,7 @@ var Foes = (function build(isWorker) {
       const feet = [[-0.3, -0.78], [0.12, 0.05], [0.55, 0.95]];
       for (const s of [-1, 1]) {
         feet.forEach(([hx, fx], i) => {
-          const [dx, up] = bite ? [(i - 1) * 0.14, 0] : step(p * 3 + i * 0.34 + (s > 0 ? 0.5 : 0), 0.2, 0.18);
+          const [dx, up] = bite ? [(i - 1) * 0.14, 0] : step(p * 3 + i * 0.34 + (s > 0 ? 0.5 : 0), 0.3, 0.18);
           limb(S, { hip: [hx + kick * 0.1, 0.3 + crouch], foot: [fx + dx + s * 0.07, 0.98 - up - (s < 0 ? 0.09 : 0)], z: s * 0.42, a: 0.62, b: 0.84, r: 0.1, dir: i < 1 ? 1 : -1, mat: M.leg, tip: M.claw });
         });
       }
@@ -683,7 +683,7 @@ var Foes = (function build(isWorker) {
       // 每迈一步身体先沉后起
       const heave = bite ? 0 : 0.05 * cos(p * 2 * TAU), roll = bite ? 0 : 0.025 * wave(p);
       const leg = (hx, fx, ph, side, w) => {
-        const [dx, up] = bite ? [0, 0] : step(p + ph, 0.2, 0.17, 0.66);
+        const [dx, up] = bite ? [0, 0] : step(p + ph, 0.34, 0.19, 0.66);
         const x = fx + dx, y = 0.8 - up - (side < 0 ? 0.08 : 0), z = side * 0.42, top = 0.05 + heave;
         const kx = lerp(hx, x, 0.6) - 0.08, ky = lerp(top, y, 0.5);
         S.c(hx, top, z, 0.26 * w, kx, ky, z + 0.04, 0.19 * w, M.magma);
@@ -978,8 +978,9 @@ var Foes = (function build(isWorker) {
         const q = i / N, sq = squeeze(p - 0.07 - q * lag);
         const m = (1.1 - 0.58 * sq) * inner;
         const pull = 1 - 0.45 * q * (0.5 + 0.5 * sq);
-        const x = cos(a) * m * pull + sway * q ** 0.8 * wave(p - q * 0.95 + off) + 0.2 * q * q;
-        const y = my + sin(a) * ry * inner * (1 - q) + len * q * (0.86 + 0.24 * squeeze(p - 0.14 - q * lag));
+        const sink = 0.5 - 0.5 * wave(p + 0.1 - q * 0.12); // 下沉时触手被水托着，往外散、往上飘
+        const x = cos(a) * m * pull * (1 + 0.3 * sink * q) + sway * q ** 0.8 * wave(p - q * 0.95 + off) + 0.2 * q * q;
+        const y = my + sin(a) * ry * inner * (1 - q) + len * q * (0.86 + 0.24 * squeeze(p - 0.14 - q * lag)) * (1.06 - 0.24 * sink * q);
         pts.push([x, y]);
       }
       return pts;
@@ -1106,11 +1107,14 @@ var Foes = (function build(isWorker) {
 
   // ---------- 烘帧 ----------
   const HALF_W = 2.0, HALF_H = 1.75; // 贴图半宽、半高，以体型半径为单位
-  // 循环时长（秒）与帧数：[行走, 攻击]。时长与移动速度对应，脚不打滑
+  // 走完一个行走循环前进多远，以体型半径为单位 = 步数 × 2 × 步幅 ÷ 着地占比。步态跟着走过的路程走，脚才不打滑
+  // 疾足幼体腿太短，照实算会快得只剩残影，放慢一半
+  const GAIT = { ground: 0.64 / 0.6, runner: 1.6, splitter: 1.6 / 0.6, spitter: 1.8 / 0.6, brute: 0.68 / 0.66, warden: 1.12 / 0.6 };
+  // 循环时长（秒）与帧数：[行走, 攻击]。行走时长只在不知道走了多远时用，比如图鉴
   const LOOP = {
     ground: [[0.44, 16], [0.5, 16]],
     runner: [[0.26, 14], [0.32, 12]],
-    splitter: [[1.1, 28], [0.7, 18]],
+    splitter: [[1.1, 36], [0.7, 18]],
     spitter: [[1.26, 36], [1.1, 26]],
     brute: [[0.96, 28], [0.9, 24]],
     jelly: [[1.35, 40]],
@@ -1395,7 +1399,11 @@ var Foes = (function build(isWorker) {
     const { t = 0, seed = 0, hurt = false, frozen = false } = pose;
     const bite = !!pose.biting && hasBite(kind);
     const [time, steps] = loopOf(kind, bite), R = pixels(r);
-    const phase = frac(t / time + seed * 3.7);
+    // bob 是起伏到哪了：水母一缩一窜；翼体上升时连扇几下，下沉时张着翅膀滑
+    const { bob, walked, climb = 0 } = pose;
+    const phase = kind === 'jelly' && bob !== undefined ? frac(bob)
+      : kind === 'bomber' && bob !== undefined ? frac(bob * 4 - 0.4 * cos(bob * TAU))
+        : !bite && walked !== undefined && GAIT[kind] ? frac(walked / GAIT[kind] + seed * 3.7) : frac(t / time + seed * 3.7);
     let [img, n] = nearby(kind, bite, floor(phase * steps), R);
     let glare = false;
     if (hurt || frozen) {
@@ -1409,8 +1417,10 @@ var Foes = (function build(isWorker) {
       // 每只的倾角略有不同，还会缓慢飘移
       const sway = 0.09 * sin(t * 0.9 + seed * TAU) + (seed - 0.5) * 0.16;
       ctx.save();
-      ctx.translate(x, y + 0.08 * r * sin(t * 1.3 + seed * 9));
-      ctx.rotate(kind === 'jelly' ? sway : sway * 0.6);
+      ctx.translate(x, y);
+      // 往上窜时抬头、身子拉长，下沉时放平、摊开
+      ctx.rotate(kind === 'jelly' ? sway + climb * 0.3 : sway * 0.6 + climb * 0.16);
+      if (kind === 'jelly') ctx.scale(1 - climb * 0.05, 1 + climb * 0.07);
       put(ctx, img, -w / 2, -h / 2, w, h, glare);
       ctx.restore();
     } else put(ctx, img, x - w / 2, y - h / 2, w, h, glare);

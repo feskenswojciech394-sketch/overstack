@@ -911,12 +911,71 @@ var Scene = (() => {
     }
   }
 
-  function drawBack(ctx, t, st) {
+  // 巢穴的情绪。快慢会变的动作都累加相位，不能拿总时间乘速度：速度一变，相位就跳一大截
+  const mood = { t: 0, rage: 0, sway: 0, spark: 0 };
+
+  /** 巢穴的触须和火星：动得快，要每帧画，盖在背景上 */
+  function drawHive(ctx, t, { danger = 0, wave = 0 }) {
+    if (!B) return;
+    const dt = clamp(t - mood.t, 0, 0.1);
+    mood.t = t;
+    mood.rage += (clamp(danger * 0.75 + Math.min(1, wave / 15) * 0.35) - mood.rage) * (1 - Math.exp(-dt * 1.2));
+    mood.sway += dt * (1 + mood.rage * 1.4);
+    mood.spark += dt * (1 + mood.rage);
+    const { s } = B;
+    const { cx, cy, rx, ry } = B.maw;
+    const { rage } = mood;
+
+    // 孔洞和门缘探出来的触须：一条由粗到细的带子。波从根部传向末梢，根部不动，越往外摆得越开
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const N = 12;
+    B.maw.roots.forEach(([bx, by, dir, len0], i) => {
+      const step = (len0 * (1.08 + rage * 0.3)) / N;
+      const pts = [];
+      let x = bx; let y = by;
+      for (let q = 0; q <= N; q++) {
+        const u = q / N;
+        const wave = Math.sin(mood.sway * 1.1 + i * 1.9 - u * 3.4) * 0.8 + Math.sin(mood.sway * 0.47 + i * 2.7 - u * 1.8) * 0.4;
+        const a = dir + u * (wave * (0.75 + rage * 0.25) + (i % 2 ? 0.35 : -0.3)); // 末项是各自天生的弯
+        const half = s * (0.056 * Math.pow(1 - u, 0.8) + 0.008);
+        pts.push([x, y, -Math.sin(a) * half, Math.cos(a) * half]);
+        x += Math.cos(a) * step; y += Math.sin(a) * step;
+      }
+      const curve = (list) => { // 过各段中点的平滑曲线
+        for (let q = 1; q < list.length - 1; q++) ctx.quadraticCurveTo(list[q][0], list[q][1], (list[q][0] + list[q + 1][0]) / 2, (list[q][1] + list[q + 1][1]) / 2);
+        ctx.lineTo(...list[list.length - 1]);
+      };
+      const side = (k) => pts.map(([px, py, nx, ny]) => [px + nx * k, py + ny * k]);
+      const [one, two, lit] = [side(1), side(-1).reverse(), side(0.45)];
+      ctx.beginPath(); ctx.moveTo(...one[0]); curve(one); ctx.lineTo(...two[0]); curve(two); ctx.closePath();
+      ctx.fillStyle = '#2a1410'; ctx.fill();
+      ctx.strokeStyle = '#0d0605'; ctx.lineWidth = Math.max(0.5, s * 0.014); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...lit[0]); curve(lit);
+      ctx.strokeStyle = 'rgba(224,122,84,.6)'; ctx.lineWidth = Math.max(0.5, s * 0.018); ctx.stroke();
+      const tip = pts[N];
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, AMBER, tip[0], tip[1], s * 0.15, 0.5 + rage * 0.4);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 22; i++) { // 裂口喷出的火星，越危险越多，多出来的慢慢亮起
+      const k = frac(mood.spark * (0.09 + hash(i) * 0.08) + hash(i + 40));
+      const x = cx - rx * 0.5 - k * s * (1.5 + hash(i + 3) * 3.5) + Math.sin(t + i) * s * 0.15;
+      const y = cy - ry * hash(i + 7) * 0.8 - k * s * (0.6 + hash(i + 8) * 1.6);
+      glow(ctx, i % 3 ? EMBER : AMBER, x, y, s * (0.05 + hash(i + 5) * 0.06), Math.sin(k * Math.PI) * 0.8 * clamp(13 + rage * 10 - i));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBack(ctx, t) {
     if (!B) return;
     const { w, h, s, fieldX, groundY: G, right } = B;
     const sh = shared();
-    const danger = clamp((st && st.danger) || 0);
-    const rage = clamp(danger * 0.75 + Math.min(1, ((st && st.wave) || 0) / 15) * 0.35);
+    const { rage } = mood;
     ctx.globalAlpha = 1;
     blit(ctx, B.far, Math.sin(t * 0.05) * 6, 0);
     drawFog(ctx, sh.mist, 0, w, G * 0.42, G * 0.62, G * 2.6, t * 5, 0.34);
@@ -928,53 +987,18 @@ var Scene = (() => {
     ctx.globalAlpha = 0.42 + 0.2 * Math.sin(t * 0.7 + 2.4);
     ctx.drawImage(B.spores.c, 0, 0, w, h);
 
-    // 巢穴：平时慢呼吸，越危险跳得越快越亮
+    // 巢穴：慢呼吸，越危险越亮。这层一秒只画 20 次，心跳要缓，快了会一格一格地闪
     const { E, cx, cy, rx, ry } = B.maw;
     const calm = 0.5 + 0.5 * Math.sin(t * 1.3);
-    const beat = Math.pow(0.5 + 0.5 * Math.sin(t * 5.2), 4);
-    const heat = 0.5 + 0.12 * calm + rage * (0.26 + 0.24 * beat);
+    const beat = Math.pow(0.5 + 0.5 * Math.sin(t * 3.4), 2);
+    const heat = 0.5 + 0.12 * calm + rage * (0.24 + 0.2 * beat);
     ctx.globalAlpha = Math.min(1, heat);
     ctx.drawImage(E.c, E.x, 0, E.w, E.h);
     glow(ctx, EMBER, cx, cy - ry * 0.35, rx * (2.2 + rage * 1.6), rage * (0.18 + 0.2 * beat), ry * 1.5);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
 
-    // 孔洞和门缘探出来的触须：由粗到细分段画，末端发光
-    ctx.lineCap = 'round';
-    const roots = B.maw.roots;
-    for (let i = 0; i < roots.length; i++) {
-      const [bx, by, dir, len0] = roots[i];
-      const len = len0 * (1 + rage * 0.3);
-      let x = bx; let y = by; let a = dir;
-      const n = 7;
-      ctx.strokeStyle = '#190d0b';
-      const lit = [bx, by];
-      for (let q = 0; q < n; q++) {
-        a += Math.sin(t * (1 + rage * 2) + i * 1.9 - q * 0.75) * 0.24;
-        x += (Math.cos(a) * len) / n;
-        y += (Math.sin(a) * len) / n;
-        ctx.lineWidth = s * 0.1 * (1 - q / (n + 1));
-        ctx.beginPath(); ctx.moveTo(lit[lit.length - 2], lit[lit.length - 1]); ctx.lineTo(x, y); ctx.stroke();
-        lit.push(x, y);
-      }
-      ctx.strokeStyle = 'rgba(214,112,78,.5)';
-      ctx.lineWidth = Math.max(0.5, s * 0.018);
-      ctx.beginPath(); ctx.moveTo(lit[0], lit[1] - s * 0.02);
-      for (let q = 2; q < lit.length; q += 2) ctx.lineTo(lit[q], lit[q + 1] - s * 0.02);
-      ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, AMBER, x, y, s * 0.15, 0.5 + rage * 0.4);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
-    }
-
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 12 + rage * 10; i++) { // 裂口喷出的火星
-      const k = frac(t * (0.09 + hash(i) * 0.08) * (1 + rage) + hash(i + 40));
-      const x = cx - rx * 0.5 - k * s * (1.5 + hash(i + 3) * 3.5) + Math.sin(t + i) * s * 0.15;
-      const y = cy - ry * hash(i + 7) * 0.8 - k * s * (0.6 + hash(i + 8) * 1.6);
-      glow(ctx, i % 3 ? EMBER : AMBER, x, y, s * (0.05 + hash(i + 5) * 0.06), Math.sin(k * Math.PI) * 0.8);
-    }
     // 飘在场地上的飞行孢子，压得很淡
     for (const m of B.motes) {
       const x = frac(m.x - t * 0.006 * m.v) * w;
@@ -1815,5 +1839,5 @@ var Scene = (() => {
     ctx.globalAlpha = 1;
   }
 
-  return { build, drawBack, drawBase, drawFront, drawTitle };
+  return { build, drawBack, drawHive, drawBase, drawFront, drawTitle };
 })();

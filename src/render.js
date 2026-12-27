@@ -36,6 +36,8 @@ var Renderer = (() => {
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
       this.flinches = new WeakMap(); // 敌人 → 上次白闪的时刻
+      this.poses = new WeakMap();    // 敌人 → 自己的动作时钟和升降快慢
+      this.falls = new WeakMap(); // 方块 → 塌落起点、画面落后多少、落地时刻，见 _pose
       this.cutAt = -1;   // 上次画无人机火花的时刻
       this.hints = { key: '', at: -1, cols: [] };
     }
@@ -287,7 +289,8 @@ var Renderer = (() => {
       const { hpRatio: lastStandRatio } = this.cfg.rescue.lastStand;
       const hpRatio = Math.max(0, game.baseHp / this.cfg.base.hp);
       const danger = Math.min(1, game.enemies.length / 25 + (1 - hpRatio) * 0.4);
-      this._back(danger, Math.max(0, game.wave));
+      this._back();
+      Scene.drawHive(ctx, this.clock, { danger, wave: Math.max(0, game.wave) });
       ctx.save();
       if (this.shake > 0 && !calm) ctx.translate(Math.sin(this.clock * 70) * this.shake * s * 0.08, Math.cos(this.clock * 57) * this.shake * s * 0.05);
       Scene.drawBase(ctx, this.clock, {
@@ -298,7 +301,7 @@ var Renderer = (() => {
       if (view.type) this._reach(game, view);
       if (view.aim) this._aim(game, view);
       game.board.forEach((b, col, row) => this._block(b, col, row));
-      for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y);
+      for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y, f);
       this._links(game.board);
       const guard = (b, col, y) => { if (b.shield > 0) Tiles.drawShield(ctx, this.X(col + 0.5), this.Y(y + 0.5), s, b, b.shield / b.maxHp); };
       ctx.globalAlpha = 0.8 + 0.2 * Math.sin(this.clock * 3);
@@ -332,22 +335,43 @@ var Renderer = (() => {
       if (view.aim && view.type) this._aimLabel(game, view);
     }
 
-    _back(danger, wave) {
+    _back() {
       if (this.clock - this.backAt >= 1 / BACK_FPS) {
         this.backAt = this.clock;
         const c = this.back.getContext('2d');
         c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        Scene.drawBack(c, this.clock, { danger, wave });
+        Scene.drawBack(c, this.clock);
       }
       this.ctx.drawImage(this.back, 0, 0, this.back.width / this.dpr, this.back.height / this.dpr);
     }
 
-    _block(b, col, y) {
+    /** 方块此刻的姿态：lift 画高几格，squash 压扁几成（负的是拉长）。只影响画面，不影响落点 */
+    _pose(b, y, fall) {
+      if (calm) return { lift: 0, squash: 0 };
+      let f = this.falls.get(b);
+      if (fall) {
+        if (fall.kind === 'drop') { this.falls.set(b, { lag: 0 }); return { lift: 0, squash: -0.05 }; }
+        if (!f || f.from === undefined || y > f.from) this.falls.set(b, f = { from: y, lag: 0 });
+        const d = f.from - y;
+        f.lag = 0.25 * d / (d + 0.25); // 塌落时先慢后快，像是松动了才掉
+        return { lift: f.lag, squash: 0 };
+      }
+      if (!f) return { lift: 0, squash: 0 };
+      if (f.at === undefined) this.falls.set(b, f = { at: this.clock, lag: f.lag }); // 上一帧还在掉，这一帧落定了
+      const age = this.clock - f.at;
+      if (age > 0.3) { this.falls.delete(b); return { lift: 0, squash: 0 }; }
+      const t = Math.max(0, age - 0.04);
+      return { lift: f.lag * Math.max(0, 1 - age / 0.05), squash: age < 0.04 ? 0.13 * age / 0.04 : 0.13 * Math.exp(-13 * t) * Math.cos(24 * t) };
+    }
+
+    _block(b, col, y, fall) {
       const { ctx, s } = this;
       const size = s * TILE;
       const cx = this.X(col + 0.5);
-      const cy = this.Y(y + 0.5);
-      ctx.drawImage(this._sprite(b.type, b.level), cx - size / 2, cy - size / 2, size, size);
+      const { lift, squash } = this._pose(b, y, fall);
+      const cy = this.Y(y + lift + 0.5);
+      const [bw, bh] = [size * (1 + squash * 0.5), size * (1 - squash)];
+      ctx.drawImage(this._sprite(b.type, b.level), cx - bw / 2, cy - size / 2 + (s + size) / 2 * squash, bw, bh); // 压扁时脚下不动，贴图比格子大一圈
       if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b);
       if (b.hurt > 0) Tiles.drawFlash(ctx, cx, cy, s, b);
       if (b.hp < b.maxHp) this._bar(cx, cy + s * 0.4, s * 0.7, b.hp / b.maxHp, '#e9fbff');
@@ -559,8 +583,20 @@ var Renderer = (() => {
       const y = this.Y(e.y);
       const r = e.radius * s;
       const lit = game.beams.some((b) => b.tx === e.x && b.ty === e.y); // 被激光照着的已经有火花，不再闪白
+      // 每只有自己的动作时钟，瘫痪时停住；climb 是升降快慢，1 是往上窜得最猛
+      const pose = this.poses.get(e) || { t: 0, at: this.foeClock, y: e.y, climb: 0 };
+      this.poses.set(e, pose);
+      const dt = this.foeClock - pose.at;
+      if (dt > 0 && !(e.stun > 0)) {
+        const rate = Math.max(-1, Math.min(1, (e.y - pose.y) / dt / 3));
+        pose.climb += (rate - pose.climb) * (1 - Math.exp(-dt * 9));
+        pose.t += dt;
+      }
+      pose.at = this.foeClock;
+      pose.y = e.y;
+      const fly = !!this.cfg.enemies[e.kind].fly;
       Foes.draw(ctx, e.kind, x, y, r, {
-        t: this.foeClock, seed: e.seed, biting: e.biting, hurt: !lit && this._flinch(e),
+        t: pose.t, seed: e.seed, bob: fly ? e.bob : undefined, walked: fly ? undefined : -e.x / e.radius, climb: pose.climb, biting: e.biting, hurt: !lit && this._flinch(e),
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
       });
       if (e.shield > 0) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);

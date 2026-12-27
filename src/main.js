@@ -74,7 +74,9 @@
   let move = null;                   // 挪动模式：{ blockId: null | id }
   let aimCol = null;
   let pointer = null;                // 正在按住的指针 id
-  const slots = Array(CONFIG.queue.capacity).fill(null); // 每格固定位置，免得一放就错位误点
+  const slots = Array(CONFIG.queue.capacity).fill(null); // 从上到下，先来的在上面
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const slotY = new Map(); // 每块滑到哪了，见 slideQueue
 
   // ---------- 设置 ----------
 
@@ -412,6 +414,7 @@
     game = createGame();
     $('waves').replaceChildren(...game.waves.map(() => el('span', {}, el('i', {}))));
     cache.clear();
+    slotY.clear();
     renderer.reset();
     selected = null;
     move = null;
@@ -763,11 +766,35 @@
     }
   }
 
+  /** 队列像传送带：新块从最底下升上来，前面空了后面的往上顶。按钮跟着动，看到哪就点到哪 */
+  function slideQueue(dt) {
+    const ids = game.queue.map((q) => q.id);
+    for (const id of slotY.keys()) if (!ids.includes(id)) slotY.delete(id);
+    const pitch = slotButtons[1].offsetTop - slotButtons[0].offsetTop;
+    let above = -1;
+    slotButtons.forEach((btn, i) => {
+      let shown = 0;
+      if (i < ids.length) {
+        const s = slotY.get(ids[i]) || { y: Math.max(slots.length, above + 1), to: null };
+        slotY.set(ids[i], s);
+        if (s.to !== i) Object.assign(s, { from: s.y, to: i, age: 0, time: 0.26 + Math.max(0, s.y - i) * 0.035 }); // 目标变了就从现在的位置接着走
+        s.age += dt;
+        const k = calm.matches ? 1 : Math.min(1, s.age / s.time);
+        const u = Math.min(1, k / 0.72);
+        // 前七成赶到位，剩下的时间轻轻弹回一点再停住
+        s.y = u < 1 ? s.from + (i - s.from) * u * (1.6 - 0.6 * u) : i + 0.05 * Math.sin(Math.PI * (k - 0.72) / 0.28);
+        s.y = Math.max(s.y, above + 1);
+        above = s.y;
+        shown = s.y - i;
+      }
+      set(`slide${i}`, Math.round(shown * pitch * 2) / 2, (px) => { btn.style.transform = px ? `translateY(${px}px)` : ''; });
+    });
+  }
+
   function syncPanels() {
     const src = currentSource();
     const ids = game.queue.map((q) => q.id);
-    slots.forEach((id, i) => { if (id !== null && !ids.includes(id)) slots[i] = null; });
-    for (const id of ids) if (!slots.includes(id)) slots[slots.indexOf(null)] = id;
+    slots.forEach((_, i) => { slots[i] = ids[i] ?? null; });
     slotButtons.forEach((btn, i) => {
       const item = game.queue.find((q) => q.id === slots[i]);
       set(`slot${i}`, item ? item.type : '', (type) => {
@@ -908,6 +935,7 @@
     renderer.draw(game, view, running || game.over ? dt : 0);
     syncFits(dt);
     syncPanels();
+    slideQueue(running || game.over ? dt : 0);
   }
 
   Sound.setMusic(settings.music);

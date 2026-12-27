@@ -120,7 +120,7 @@ header {
 .deal { flex: none; height: 5px; background: #14262a; overflow: hidden; }
 .deal i { display: block; height: 100%; background: var(--cyan); transform-origin: left; transform: scaleX(0); }
 .deal.full i { background: var(--hot); transform: none; }
-#slots { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 104px); gap: 4px; }
+#slots { flex: 1; min-height: 0; overflow: hidden; background: rgba(8, 17, 20, .55); display: grid; grid-auto-rows: minmax(0, 104px); gap: 4px; }
 #slots button { --cut: 7px; --edge: color-mix(in srgb, var(--c) 62%, #0b171b); min-height: 0; padding: 0; touch-action: none; display: flex; align-items: center; container-type: size; color: var(--c); }
 #slots button::before { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 20%, #0b171b), #0a1417); }
 #slots canvas { flex: none; width: min(calc(100cqw - 16px), calc(100cqh - 4px)); height: min(calc(100cqw - 16px), calc(100cqh - 4px)); margin-left: 2px; }
@@ -138,7 +138,8 @@ header {
 #slots .on { --edge: #fff; }
 #slots .on::before { inset: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 55%, #0b171b), color-mix(in srgb, var(--c) 22%, #0b171b)); }
 #slots .on b { color: #fff; }
-#slots .empty { --edge: #1b3035; cursor: default; }
+#slots button { z-index: 1; }
+#slots .empty { --edge: #1b3035; cursor: default; z-index: 0; } /* 空格垫底，别盖住正在升上来的 */
 #slots .empty::before { background: rgba(8, 17, 20, .95); }
 #slots .empty canvas, #slots .empty b { visibility: hidden; }
 

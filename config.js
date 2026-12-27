@@ -131,6 +131,8 @@ var CONFIG = {
    *   hp / speed / radius   血量、速度（格/秒）、体型半径（格）
    *   baseDamage            到达基地扣多少血
    *   fly + rows            飞行，以及可能出现的高度（行号）；没有 fly 就是地面怪
+   *   bob                   飞行怪上下起伏：height 上下各几格、period 一个来回几秒、rise 上升占几成时间、
+   *                         surge 往上窜时往前冲得多猛（0 是匀速）。所在的行会跟着变
    *   biteInterval/Damage   贴着墙啃的间隔和伤害。所有走到墙前的怪会一起啃
    *   blastDamage           飞行怪撞到方块自爆的伤害
    *   armor                 每次受击固定减伤，但至少保留四分之一伤害
@@ -142,12 +144,12 @@ var CONFIG = {
   enemies: {
     ground:   { name: '裂颚体', desc: '爬到墙前就啃，成群结队', color: '#8f7bff', hp: 46, speed: 1.15, radius: 0.34, biteInterval: 0.8, biteDamage: 3.5, baseDamage: 2 },
     // blastDamage 约等于普通方块血量（90）的三分之一
-    jelly:    { name: '爆囊水母', desc: '撞到方块自爆', color: '#ff5fc8', fly: true, rows: [2, 3, 4, 5], hp: 40, speed: 1.35, radius: 0.32, blastDamage: 30, baseDamage: 2 },
+    jelly:    { name: '爆囊水母', desc: '撞到方块自爆', color: '#ff5fc8', fly: true, rows: [2, 3, 4, 5], hp: 40, speed: 1.35, radius: 0.32, bob: { height: 0.9, period: 1.8, rise: 0.38, surge: 0.4 }, blastDamage: 30, baseDamage: 2 },
     runner:   { name: '疾足幼体', desc: '跑得快，血少', color: '#ff8a3d', hp: 20, speed: 2.4, radius: 0.24, biteInterval: 0.5, biteDamage: 2, baseDamage: 1 },
     splitter: { name: '双生孢体', desc: '死后裂成 2 只疾足幼体', color: '#4fb4ff', hp: 60, speed: 0.95, radius: 0.38, biteInterval: 0.9, biteDamage: 3.5, baseDamage: 2, split: { kind: 'runner', count: 2 } },
     spitter:  { name: '蚀酸炮体', desc: '隔着几格打墙顶，边打边逼近', color: '#b6f03c', hp: 42, speed: 1.0, radius: 0.34, baseDamage: 2, shot: { range: 2.6, creep: 0.4, interval: 2.2, damage: 16, speed: 7 } },
     brute:    { name: '壳甲巨兽', desc: '甲壳极厚，小伤害打不动', color: '#ff5a3c', hp: 150, speed: 0.65, radius: 0.47, armor: 4, heavy: true, biteInterval: 1.2, biteDamage: 14, baseDamage: 4 },
-    bomber:   { name: '投孢翼体', desc: '从最高处飞过，往下投孢子弹', color: '#ff4470', fly: true, rows: [6], hp: 55, speed: 0.95, radius: 0.36, blastDamage: 20, baseDamage: 2, shot: { range: 0, interval: 1.5, damage: 18, speed: 6 } },
+    bomber:   { name: '投孢翼体', desc: '从最高处飞过，往下投孢子弹', color: '#ff4470', fly: true, rows: [6], hp: 55, speed: 0.95, radius: 0.36, bob: { height: 0.28, period: 2.4, rise: 0.45, surge: 0.15 }, blastDamage: 20, baseDamage: 2, shot: { range: 0, interval: 1.5, damage: 18, speed: 6 } },
     // 护膜先挨打，打光才掉血，不吃甲壳减伤。shield 是自带护膜（血量的倍数）；
     // aura：每隔 interval 秒给 range 格内的同伴补满护膜（对方血量的 ratio 倍），瘫痪或冰冻时停下
     warden:   { name: '结膜母体', desc: '给身边的同伴套上护膜', color: '#ffcf5a', hp: 80, speed: 0.8, radius: 0.42, biteInterval: 1, biteDamage: 3, baseDamage: 3, shield: 0.4, aura: { range: 2.6, interval: 6, ratio: 0.15 } },
