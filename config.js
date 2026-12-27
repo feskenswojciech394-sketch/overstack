@@ -128,7 +128,7 @@ var CONFIG = {
     { id: 'drone',  name: '无人机', color: '#22f0e0', casing: '#8c4570', trim: '#c2a9b8', hp: 90, attack: 'drone',  cooldown: 0.6,  damage: 24, range: 5.5, speed: 7 },
 
     // 路障：不用凑三个，落地就能挡。相连照样升级，变得更厚
-    { id: 'barrier', name: '路障', color: '#ffa040', casing: '#b8794e', trim: '#3d3547', hp: 170, attack: 'wall', special: true, startLevel: 1, armor: 1 },
+    { id: 'barrier', name: '路障', color: '#ffa040', casing: '#b8794e', trim: '#3d3547', hp: 150, attack: 'wall', special: true, startLevel: 1, armor: 1 },
   ],
 
   /*
@@ -185,30 +185,30 @@ var CONFIG = {
       id: 'anchor', name: '七号锚地', gives: ['laser', 'plasma', 'repair'], skill: 'bomb', // 教学：只有三种，最容易凑齐
       waves: [
         { name: '先头', enemies: { ground: 9, jelly: 3 }, duration: 14, bursts: 2, hpMul: 1.8 },
-        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 6 },
-        { name: '空袭', enemies: { jelly: 30 }, duration: 18, bursts: 3, hpMul: 9 },
-        { name: '奔袭', enemies: { ground: 27, runner: 24 }, duration: 20, bursts: 2, hpMul: 11 },
-        { name: '合围', enemies: { ground: 30, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 10.8 },
+        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 7.5 },
+        { name: '空袭', enemies: { jelly: 30 }, duration: 18, bursts: 3, hpMul: 11.2 },
+        { name: '奔袭', enemies: { ground: 27, runner: 24 }, duration: 20, bursts: 2, hpMul: 13.8 },
+        { name: '合围', enemies: { ground: 30, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 13.5 },
       ],
     },
     {
       id: 'scree', name: '碎岩坡', gives: ['mine'], // 会自爆的甲虫：一只也别放到墙边
       waves: [
         { name: '先头', enemies: { ground: 10, runner: 4 }, duration: 14, bursts: 2, hpMul: 1.8 },
-        { name: '爆破队', enemies: { ground: 22, popper: 11 }, duration: 17, bursts: 2, hpMul: 7.8 },
-        { name: '空袭', enemies: { jelly: 32 }, duration: 18, bursts: 3, hpMul: 11.7 },
-        { name: '孢体群', enemies: { ground: 25, splitter: 11, popper: 11 }, duration: 21, bursts: 2, hpMul: 13.7 },
-        { name: '合围', enemies: { ground: 29, jelly: 14, popper: 14, runner: 14 }, duration: 24, bursts: 3, hpMul: 13 },
+        { name: '爆破队', enemies: { ground: 22, popper: 11 }, duration: 17, bursts: 2, hpMul: 7.3 },
+        { name: '空袭', enemies: { jelly: 32 }, duration: 18, bursts: 3, hpMul: 10.9 },
+        { name: '孢体群', enemies: { ground: 25, splitter: 11, popper: 11 }, duration: 21, bursts: 2, hpMul: 12.7 },
+        { name: '合围', enemies: { ground: 29, jelly: 14, popper: 14, runner: 14 }, duration: 24, bursts: 3, hpMul: 12.1 },
       ],
     },
     {
       id: 'mire', name: '黏沼', gives: ['flak'], // 黏液：粘住的方块几秒不能用、不能合
       waves: [
         { name: '先头', enemies: { ground: 9, slime: 4 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '黏液潮', enemies: { slime: 23, ground: 9 }, duration: 17, bursts: 2, hpMul: 8.7 },
-        { name: '空袭', enemies: { jelly: 26, slime: 14, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 13.9 },
-        { name: '地面潮', enemies: { ground: 24, popper: 13, splitter: 4 }, duration: 21, bursts: 2, hpMul: 15.3 },
-        { name: '合围', enemies: { slime: 17, 'slime+': 6, jelly: 17, 'jelly+': 6, ground: 12, 'ground+': 4, popper: 9 }, duration: 24, bursts: 3, hpMul: 14.5 },
+        { name: '黏液潮', enemies: { slime: 23, ground: 9 }, duration: 17, bursts: 2, hpMul: 6.9 },
+        { name: '空袭', enemies: { jelly: 26, slime: 14, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 11 },
+        { name: '地面潮', enemies: { ground: 24, popper: 13, splitter: 4 }, duration: 21, bursts: 2, hpMul: 12.1 },
+        { name: '合围', enemies: { slime: 17, 'slime+': 6, jelly: 17, 'jelly+': 6, ground: 12, 'ground+': 4, popper: 9, brute: 2 }, duration: 24, bursts: 3, hpMul: 11.5 },
       ],
     },
     {

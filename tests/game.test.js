@@ -292,7 +292,7 @@ test('路障：自己攒，不进随机队列，投下就是 1 级', () => {
   assert.equal(g.barriers, max, '攒满为止');
 });
 
-test('路障扛得住：同一群怪啃，撑的时间是普通灰块的四倍以上；三块相连会升级', () => {
+test('路障扛得住：同一群怪啃，撑的时间是普通灰块的三倍以上；三块相连会升级', () => {
   const survive = (type, level) => {
     const g = make({ rescue: false });
     const b = put(g, 6, type, level);
@@ -301,7 +301,7 @@ test('路障扛得住：同一群怪啃，撑的时间是普通灰块的四倍�
     while (g.board.find(b.id) && t < 120) { step(g, 0.1); t += 0.1; }
     return t;
   };
-  assert.ok(survive('barrier', 1) > survive('laser', 0) * 4);
+  assert.ok(survive('barrier', 1) > survive('laser', 0) * 3);
   const g = make();
   put(g, 5, 'barrier', 1); put(g, 6, 'barrier', 1);
   g.place('barrier', 7);

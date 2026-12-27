@@ -1093,7 +1093,7 @@
     renderer.draw(game, view, running || game.over ? dt : 0);
     syncFits(dt);
     syncPanels();
-    slideQueue(running || game.over ? dt : 0);
+    slideQueue(running || game.over || !$('paused').hidden ? dt : 0); // 暂停、结束时让滑到一半的滑完
   }
 
   Sound.setMusic(settings.music);
