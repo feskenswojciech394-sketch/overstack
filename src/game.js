@@ -28,6 +28,8 @@ var Game = (() => {
       this.baseHp = config.base.hp;
       this.enemies = [];
       this.shots = [];
+      this.foeShots = []; // 敌人吐的酸、投的弹
+      this.newborn = [];  // 这一步分裂出来的，下一步才参战
       this.freezeLeft = 0;
       this.lastStandUsed = false;
       this.cooldowns = { move: 0, freeze: 0 };
@@ -132,7 +134,9 @@ var Game = (() => {
       else this._updateEnemies(dt);
       this._updateBlocks(dt);
       this._updateShots(dt);
-      this.enemies = this.enemies.filter((e) => !e.dead);
+      this._updateFoeShots(dt);
+      this.enemies = this.enemies.filter((e) => !e.dead).concat(this.newborn);
+      this.newborn = [];
       if (this.baseHp <= 0) this._finish('lost');
       else this._updatePhase(dt);
     }
@@ -250,8 +254,9 @@ var Game = (() => {
         const burst = Math.floor(t);
         return { kind, at: (burst + (t - burst) * 0.6) * slot };
       });
-      this.toSpawn = [...spread('ground', w.ground), ...spread('jelly', w.jelly)].sort((a, b) => a.at - b.at);
-      this.events.push({ type: 'wave', wave: this.wave });
+      this.toSpawn = Object.entries(w.enemies).flatMap(([kind, n]) => spread(kind, n)).sort((a, b) => a.at - b.at);
+      const seen = new Set(this.cfg.waves.slice(0, this.wave).flatMap((p) => Object.keys(p.enemies)));
+      this.events.push({ type: 'wave', wave: this.wave, fresh: Object.keys(w.enemies).filter((k) => !seen.has(k)) });
     }
 
     _endWave(last) {
@@ -268,16 +273,19 @@ var Game = (() => {
     // ---------- 敌人 ----------
 
     _spawn({ kind }) {
+      this.enemies.push(this._makeEnemy(kind, this.board.cols + 0.7));
+    }
+
+    _makeEnemy(kind, x) {
       const c = this.cfg.enemies[kind];
       const hp = Math.round(c.hp * this.cfg.waves[this.wave].hpMul);
-      const row = kind === 'jelly' ? c.rows[Math.floor(this.rng() * c.rows.length)] : 0;
-      this.enemies.push({
-        id: this.nextId++, kind, row, hp, maxHp: hp,
-        x: this.board.cols + 0.7,
-        y: kind === 'jelly' ? row + 0.5 : c.radius,
+      const row = c.fly ? c.rows[Math.floor(this.rng() * c.rows.length)] : 0;
+      return {
+        id: this.nextId++, kind, row, hp, maxHp: hp, x,
+        y: c.fly ? row + 0.5 : c.radius,
         radius: c.radius,
-        biteTimer: 0, biting: false, hurt: 0, seed: this.rng(),
-      });
+        timer: 0, fired: 0, biting: false, hurt: 0, seed: this.rng(),
+      };
     }
 
     _enrage() {
@@ -287,22 +295,21 @@ var Game = (() => {
     }
 
     _updateEnemies(dt) {
-      // 从最靠前的开始算，好知道自己在这堵墙前排第几
-      const ranks = new Map();
       const walls = []; // walls[x]：站在第 x 列往左看，第一堵墙在哪列；没有是 -1
       for (let col = 0; col < this.board.cols; col++) walls[col] = this.board.isBlocked(col) ? col : col ? walls[col - 1] : -1;
-      for (const e of [...this.enemies].sort((a, b) => a.x - b.x)) {
+      for (const e of this.enemies) {
         if (e.dead) continue;
         e.hurt = Math.max(0, e.hurt - dt);
         const c = this.cfg.enemies[e.kind];
-        if (e.kind === 'jelly') {
+        if (c.fly) {
           // 身体所在格（方块可能砸在头上）和前沿所在格
           const cells = [Math.floor(e.x), Math.floor(e.x - e.radius)];
           const col = cells.find((cc) => this.board.get(cc, e.row));
-          if (col !== undefined) { this._jellyBlast(e, col); continue; }
+          if (col !== undefined) { this._blast(e, col, c); continue; }
           e.x -= c.speed * dt;
+          if (c.shot) this._shoot(e, c.shot, Math.floor(e.x), dt);
         } else {
-          this._walkOrBite(e, c, walls[Math.min(this.board.cols - 1, Math.floor(e.x))], ranks, dt);
+          this._walk(e, c, walls[Math.min(this.board.cols - 1, Math.floor(e.x))], dt);
         }
         if (e.x - e.radius <= 0) {
           e.dead = true;
@@ -313,16 +320,29 @@ var Game = (() => {
       }
     }
 
-    /** 走到墙前停下。最前面 maxBiters 只在啃，后面的排队等位 */
-    _walkOrBite(e, c, wall, ranks, dt) {
-      const rank = ranks.get(wall) || 0;
-      ranks.set(wall, rank + 1);
-      const waiting = Math.max(0, rank - c.maxBiters + 1);
-      const stop = wall < 0 ? -1 : wall + 1 + e.radius + waiting * c.queueGap;
+    /** 走到墙前停下，然后啃墙；会远程的隔几格就停。大家一起上，不排队 */
+    _walk(e, c, wall, dt) {
+      // 会远程的每开一次火就逼近一点，免得一直躲在火力外；啃墙的站位稍微错开，免得完全重叠
+      const gap = c.shot ? Math.max(0.3, c.shot.range - e.fired * c.shot.creep) : e.seed * 0.25;
+      const stop = wall < 0 ? -1 : wall + 1 + e.radius + gap;
       if (e.x > stop) e.x = Math.max(stop, e.x - c.speed * dt);
-      e.biting = wall >= 0 && !waiting && e.x <= stop;
-      if (e.biting) this._bite(e, wall, c, dt);
-      else e.biteTimer = 0;
+      e.biting = wall >= 0 && e.x <= stop;
+      if (!e.biting) e.timer = 0;
+      else if (c.shot) this._shoot(e, c.shot, wall, dt);
+      else this._bite(e, wall, c, dt);
+    }
+
+    /** 朝某一列最上面的方块开火 */
+    _shoot(e, shot, col, dt) {
+      const top = col >= 0 && col < this.board.cols ? this.board.stacks[col].length - 1 : -1;
+      if (top < 0) return;
+      e.timer += dt;
+      if (e.timer < shot.interval) return;
+      e.timer = 0;
+      e.fired++;
+      const tx = shot.range ? col + 1 : col + 0.5;
+      const ty = shot.range ? top + 0.5 : top + 1;
+      this.foeShots.push({ x: e.x, y: e.y, tx, ty, col, row: top, kind: e.kind, damage: shot.damage, speed: shot.speed });
     }
 
     /** 最后防线：每局一次，把局面从「马上要输」拉回「还能救」 */
@@ -345,16 +365,16 @@ var Game = (() => {
     }
 
     _bite(e, col, c, dt) {
-      e.biteTimer += dt;
-      if (e.biteTimer < c.biteInterval) return;
-      e.biteTimer -= c.biteInterval;
+      e.timer += dt;
+      if (e.timer < c.biteInterval) return;
+      e.timer -= c.biteInterval;
       this._damageBlock(col, 0, c.biteDamage * this._enrage());
     }
 
-    _jellyBlast(e, col) {
+    _blast(e, col, c) {
       e.dead = true;
-      this.events.push({ type: 'blast', x: e.x, y: e.y });
-      this._damageBlock(col, e.row, this.cfg.enemies.jelly.blastDamage * this._enrage());
+      this.events.push({ type: 'blast', x: e.x, y: e.y, kind: e.kind });
+      this._damageBlock(col, e.row, c.blastDamage * this._enrage());
     }
 
     _damageBlock(col, row, amount) {
@@ -371,11 +391,13 @@ var Game = (() => {
 
     _damageEnemy(e, amount) {
       if (e.dead) return;
-      e.hp -= amount;
+      const { armor = 0, split } = this.cfg.enemies[e.kind];
+      e.hp -= Math.max(amount * 0.25, amount - armor);
       e.hurt = 0.12;
       if (e.hp > 0) return;
       e.dead = true;
       this.events.push({ type: 'kill', x: e.x, y: e.y, kind: e.kind });
+      for (let i = 0; split && i < split.count; i++) this.newborn.push(this._makeEnemy(split.kind, e.x + i * 0.35));
     }
 
     // ---------- 方块攻击 ----------
@@ -384,7 +406,7 @@ var Game = (() => {
       let best = null;
       let bestD = range;
       for (const e of this.enemies) {
-        if (e.dead || (airOnly && e.kind !== 'jelly') || e.x > this.board.cols + 0.3) continue;
+        if (e.dead || (airOnly && !this.cfg.enemies[e.kind].fly) || e.x > this.board.cols + 0.3) continue;
         const d = Math.hypot(e.x - x, e.y - y);
         if (d <= bestD) { best = e; bestD = d; }
       }
@@ -471,6 +493,24 @@ var Game = (() => {
         }
       }
       this.shots = this.shots.filter((s) => !s.done);
+    }
+
+    /** 敌人的弹：飞到瞄准的位置，打中那一列当时最靠近的方块 */
+    _updateFoeShots(dt) {
+      for (const s of this.foeShots) {
+        const d = Math.hypot(s.tx - s.x, s.ty - s.y);
+        const step = s.speed * dt;
+        if (d > step) {
+          s.x += ((s.tx - s.x) / d) * step;
+          s.y += ((s.ty - s.y) / d) * step;
+          continue;
+        }
+        s.done = true;
+        this.events.push({ type: 'foeHit', x: s.tx, y: s.ty, kind: s.kind });
+        const row = Math.min(s.row, this.board.stacks[s.col].length - 1);
+        if (row >= 0) this._damageBlock(s.col, row, s.damage * this._enrage());
+      }
+      this.foeShots = this.foeShots.filter((s) => !s.done);
     }
 
     // ---------- 棋盘事件 ----------

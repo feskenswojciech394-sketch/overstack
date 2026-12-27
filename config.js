@@ -28,8 +28,8 @@ var CONFIG = {
     prep: 45,             // 准备时间
     waveGap: 3,           // 两波之间
     waveMax: 34,          // 一波最长多久，到点直接接下一波（最后一波除外）
-    enrageAfter: 40,      // 最后一波打了这么久还没结束，敌人伤害开始逐渐增加，防止僵局
-    enrageRate: 0.08,     // 每秒增加的比例
+    enrageAfter: 35,      // 最后一波打了这么久还没结束，敌人伤害开始逐渐增加，防止僵局
+    enrageRate: 0.12,     // 每秒增加的比例
   },
 
   /*
@@ -87,28 +87,45 @@ var CONFIG = {
     { id: 'missile', name: '导弹',   shape: 'diamond',  color: '#38c6ff', hp: 60, attack: 'missile', cooldown: 1.6,  damage: 34, range: 9, speed: 9 },
     { id: 'shield',  name: '肉盾',   shape: 'cross',    color: '#4be38a', hp: 200, attack: 'heal', cooldown: 1.2, amount: 7, range: 1 },
 
-    { id: 'ex1', name: '占位·方',   shape: 'square',    color: '#c08bff', hp: 60, attack: 'bolt', cooldown: 1.0, damage: 10, range: 5,   speed: 11 },
-    { id: 'ex2', name: '占位·五边', shape: 'pentagon',  color: '#ff8ad8', hp: 60, attack: 'bolt', cooldown: 1.4, damage: 14, range: 5,   speed: 11 },
-    { id: 'ex3', name: '占位·六边', shape: 'hexagon',   color: '#8fa4ff', hp: 60, attack: 'bolt', cooldown: 0.7, damage: 7,  range: 4.5, speed: 12 },
-    { id: 'ex4', name: '占位·星',   shape: 'star',      color: '#ffe85c', hp: 60, attack: 'bolt', cooldown: 2.0, damage: 21, range: 6,   speed: 10 },
-    { id: 'ex5', name: '占位·环',   shape: 'ring',      color: '#5ef0dc', hp: 60, attack: 'bolt', cooldown: 1.2, damage: 12, range: 5,   speed: 11 },
-    { id: 'ex6', name: '占位·沙漏', shape: 'hourglass', color: '#ff9466', hp: 60, attack: 'bolt', cooldown: 1.6, damage: 16, range: 5.5, speed: 11 },
+    { id: 'ex1', name: '占位·方',   shape: 'square',    color: '#c08bff', hp: 60, attack: 'bolt', cooldown: 1.0, damage: 13, range: 5,   speed: 11 },
+    { id: 'ex2', name: '占位·五边', shape: 'pentagon',  color: '#ff8ad8', hp: 60, attack: 'bolt', cooldown: 1.4, damage: 18, range: 5,   speed: 11 },
+    { id: 'ex3', name: '占位·六边', shape: 'hexagon',   color: '#8fa4ff', hp: 60, attack: 'bolt', cooldown: 0.7, damage: 9,  range: 4.5, speed: 12 },
+    { id: 'ex4', name: '占位·星',   shape: 'star',      color: '#ffe85c', hp: 60, attack: 'bolt', cooldown: 2.0, damage: 27, range: 6,   speed: 10 },
+    { id: 'ex5', name: '占位·环',   shape: 'ring',      color: '#5ef0dc', hp: 60, attack: 'bolt', cooldown: 1.2, damage: 16, range: 5,   speed: 11 },
+    { id: 'ex6', name: '占位·沙漏', shape: 'hourglass', color: '#ff9466', hp: 60, attack: 'bolt', cooldown: 1.6, damage: 21, range: 5.5, speed: 11 },
   ],
 
+  /*
+   * 敌人种类。通用字段：
+   *   hp / speed / radius   血量、速度（格/秒）、体型半径（格）
+   *   baseDamage            到达基地扣多少血
+   *   fly + rows            飞行，以及可能出现的高度（行号）；没有 fly 就是地面怪
+   *   biteInterval/Damage   贴着墙啃的间隔和伤害。所有走到墙前的怪会一起啃
+   *   blastDamage           飞行怪撞到方块自爆的伤害
+   *   armor                 每次受击固定减伤，但至少保留四分之一伤害
+   *   shot                  远程攻击：range 是离墙几格停下，0 表示边飞边往正下方投；
+   *                         creep 是每开一次火逼近几格
+   *   split                 死后分裂成什么、几只
+   */
   enemies: {
-    // maxBiters：同一格墙最多几只同时啃，其余排在后面等。怪堆得再多，墙掉血的速度也有上限
-    ground: { hp: 46, speed: 1.15, radius: 0.34, biteInterval: 0.8, biteDamage: 9, baseDamage: 2, maxBiters: 3, queueGap: 0.3 },
-    // blastDamage：约等于普通灰块血量（60）的三分之一
-    jelly:  { hp: 40, speed: 1.35, radius: 0.32, blastDamage: 20, baseDamage: 2, rows: [2, 3, 4, 5] },
+    ground:   { name: '啃墙兽', desc: '走到墙前就啃', color: '#b9a7ff', hp: 46, speed: 1.15, radius: 0.34, biteInterval: 0.8, biteDamage: 3.5, baseDamage: 2 },
+    // blastDamage 约等于普通灰块血量（60）的三分之一
+    jelly:    { name: '自爆水母', desc: '撞到方块自爆', color: '#ff7ae0', fly: true, rows: [2, 3, 4, 5], hp: 40, speed: 1.35, radius: 0.32, blastDamage: 20, baseDamage: 2 },
+    runner:   { name: '疾行虫', desc: '跑得快，血少', color: '#ff9d4d', hp: 20, speed: 2.4, radius: 0.24, biteInterval: 0.5, biteDamage: 2, baseDamage: 1 },
+    splitter: { name: '分裂怪', desc: '死后变成 2 只疾行虫', color: '#6f9bff', hp: 60, speed: 0.95, radius: 0.38, biteInterval: 0.9, biteDamage: 3.5, baseDamage: 2, split: { kind: 'runner', count: 2 } },
+    spitter:  { name: '喷酸怪', desc: '隔着几格打墙顶，边打边逼近', color: '#b4e34a', hp: 42, speed: 1.0, radius: 0.34, baseDamage: 2, shot: { range: 2.6, creep: 0.4, interval: 2.2, damage: 11, speed: 7 } },
+    brute:    { name: '重甲兽', desc: '护甲厚，怕高等级方块', color: '#e0664f', hp: 150, speed: 0.65, radius: 0.47, armor: 4, biteInterval: 1.2, biteDamage: 14, baseDamage: 4 },
+    bomber:   { name: '投弹蝠', desc: '从最高处飞过，往下投弹', color: '#ff5f7a', fly: true, rows: [6], hp: 55, speed: 0.95, radius: 0.36, blastDamage: 20, baseDamage: 2, shot: { range: 0, interval: 1.5, damage: 14, speed: 6 } },
   },
 
   // 5 波。敌人分 bursts 股、在 duration 秒内出完，两股之间留喘息；hpMul = 血量倍率
+  // 第 4 波单只血最厚；第 5 波种类最全、分三股来，单只血调低，免得败局全堆在最后
   waves: [
-    { ground: 8,  jelly: 5,  duration: 14, bursts: 2, hpMul: 1.2 },
-    { ground: 13, jelly: 13, duration: 17, bursts: 2, hpMul: 2.1 },
-    { ground: 17, jelly: 19, duration: 20, bursts: 2, hpMul: 2.7 },
-    { ground: 17, jelly: 16, duration: 20, bursts: 2, hpMul: 3.0 },
-    { ground: 22, jelly: 27, duration: 24, bursts: 3, hpMul: 4.0 },
+    { enemies: { ground: 7, jelly: 5, runner: 3 }, duration: 14, bursts: 2, hpMul: 1.2 },
+    { enemies: { ground: 8, jelly: 11, runner: 6, splitter: 3 }, duration: 17, bursts: 2, hpMul: 2.1 },
+    { enemies: { ground: 9, jelly: 15, splitter: 3, spitter: 5, bomber: 2 }, duration: 20, bursts: 2, hpMul: 3 },
+    { enemies: { ground: 10, jelly: 14, runner: 6, spitter: 3, brute: 3, bomber: 3 }, duration: 20, bursts: 2, hpMul: 3.7 },
+    { enemies: { ground: 9, jelly: 16, runner: 6, splitter: 3, spitter: 3, brute: 3, bomber: 4 }, duration: 24, bursts: 3, hpMul: 2.7 },
   ],
 };
 if (typeof module !== 'undefined') module.exports = CONFIG;

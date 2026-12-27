@@ -117,7 +117,8 @@ test('地面怪：停下啃，啃穿后继续前进', () => {
   const e = enemy(g, 'ground', 7);
   step(g, 2);
   assert.ok(e.biting && e.x > 6 && b.hp < b.maxHp);
-  step(g, 5.5);
+  b.hp = 1;
+  step(g, 1.8);
   assert.equal(g.board.get(5, 0), null);
   assert.ok(e.x < 5.5);
 });
@@ -252,17 +253,75 @@ test('升级回满血，每级的总输出都高于三个低一级的方块', ()
   for (let level = 2; level <= 5; level++) assert.ok(dps(level) > dps(level - 1) * 3, `${level} 级`);
 });
 
-test('怪再多，同一格墙也只有前 3 只在啃，其余排队', () => {
+test('没有排队：走到墙前的怪一起啃，越多啃得越快', () => {
   const lossWith = (n) => {
     const g = make();
-    const wall = put(g, 5, 'shield');
-    for (let i = 0; i < n; i++) enemy(g, 'ground', 7 + i * 0.1);
-    step(g, 4);
-    assert.ok(g.enemies.filter((e) => e.biting).length <= CONFIG.enemies.ground.maxBiters);
+    const wall = put(g, 5, 'shield', 3);
+    for (let i = 0; i < n; i++) enemy(g, 'ground', 7);
+    step(g, 6);
+    assert.equal(g.enemies.filter((e) => e.biting).length, n);
+    assert.ok(g.enemies.every((e) => e.x < 6.8), '都贴在墙前');
     return wall.maxHp - wall.hp;
   };
-  assert.ok(lossWith(3) > lossWith(1));
-  assert.equal(lossWith(12), lossWith(3));
+  assert.ok(lossWith(10) > lossWith(3) * 2.5);
+});
+
+test('疾行虫比啃墙兽快一倍以上', () => {
+  const g = make();
+  const [a, b] = [enemy(g, 'ground', 12), enemy(g, 'runner', 12)];
+  step(g, 2);
+  assert.ok(12 - b.x > (12 - a.x) * 2);
+});
+
+test('分裂怪死后变成 2 只疾行虫，且不吃到同一次伤害', () => {
+  const g = make();
+  const e = enemy(g, 'splitter', 8);
+  g._damageEnemy(e, 9999);
+  step(g, 1 / 60);
+  assert.deepEqual(g.enemies.map((x) => [x.kind, x.hp === x.maxHp]), [['runner', true], ['runner', true]]);
+});
+
+test('喷酸怪隔着几格停下，打墙顶那一块', () => {
+  const g = make();
+  const low = put(g, 5, 'laser');
+  const top = put(g, 5, 'pulse');
+  const e = enemy(g, 'spitter', 10);
+  step(g, 5);
+  assert.ok(e.x > 7.5);
+  assert.equal(low.hp, low.maxHp);
+  assert.ok(top.hp < top.maxHp);
+  const x = e.x;
+  step(g, 3);
+  assert.ok(e.x < x, '边打边逼近');
+});
+
+test('重甲减伤：弱攻击只剩四分之一，强攻击影响很小', () => {
+  const g = make();
+  const e = enemy(g, 'brute', 10);
+  const { armor } = CONFIG.enemies.brute;
+  g._damageEnemy(e, 4);
+  assert.equal(e.maxHp - e.hp, 1);
+  g._damageEnemy(e, 40);
+  assert.equal(e.maxHp - e.hp, 1 + 40 - armor);
+});
+
+test('投弹蝠从最高处飞过，炸下面的列顶；导弹能打它', () => {
+  const g = make();
+  const blocks = [3, 4, 5, 6, 7].map((c) => put(g, c, 'pulse'));
+  const e = enemy(g, 'bomber', 8.5);
+  step(g, 5);
+  assert.equal(e.row, 6);
+  assert.ok(blocks.some((b) => b.hp < b.maxHp));
+  put(g, 1, 'missile', 1);
+  const hp = e.hp;
+  step(g, 1);
+  assert.ok(e.hp < hp || e.dead);
+});
+
+test('每波预告没见过的敌人，全部种类都会出场', () => {
+  const g = make();
+  const fresh = CONFIG.waves.map(() => { g._startWave(); return g.events.at(-1).fresh; });
+  assert.deepEqual(fresh.flat().sort(), Object.keys(CONFIG.enemies).sort());
 });
 
 test('保底：差一块能合成的种类最多白等 3 块，没有输出时只等 1 块', () => {

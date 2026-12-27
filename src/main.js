@@ -59,16 +59,33 @@
     };
     try { localStorage.setItem('overstack.settings', JSON.stringify(settings)); } catch { /* 存不了就只管这一次 */ }
     if (started && !game.over) { $('settings').hidden = true; newGame(); return; }
-    if (!started) { game = new Game(CONFIG, settings); drawLegend(); syncPanels(); }
+    if (!started) { game = new Game(CONFIG, settings); layout(); syncPanels(); }
     closeSettings();
   });
   $('settings-cancel').onclick = closeSettings;
   $('btn-settings').onclick = () => {
-    if (!$('settings').hidden) return;
+    if (!$('settings').hidden || !$('codex').hidden) return;
     openSettings([$('menu'), $('paused'), $('result')].find((o) => !o.hidden) || null);
   };
   $('menu-settings').onclick = () => openSettings($('menu'));
   $('result-settings').onclick = () => openSettings($('result'));
+
+  // ---------- 图鉴 ----------
+
+  let codexBack = null; // 从哪个界面进来的，关闭时回去
+  function openCodex(from) {
+    codexBack = from;
+    from.hidden = true;
+    $('codex').hidden = false;
+    $('codex').querySelector('.scroll').scrollTop = 0;
+  }
+  function closeCodex() {
+    $('codex').hidden = true;
+    codexBack.hidden = false;
+  }
+  $('menu-codex').onclick = () => openCodex($('menu'));
+  $('paused-codex').onclick = () => openCodex($('paused'));
+  $('codex-close').onclick = closeCodex;
 
   // ---------- 流程 ----------
 
@@ -102,6 +119,7 @@
     soundOn = !soundOn;
     Sound.setMuted(!soundOn);
     $('btn-sound').setAttribute('aria-pressed', soundOn);
+    $('btn-sound').title = `声音：${soundOn ? '开' : '关'}`;
   };
 
   const canFull = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
@@ -117,13 +135,14 @@
   function showResult() {
     const s = game.stats;
     const won = game.phase === 'won';
+    $('result').classList.toggle('won', won);
     $('result-title').textContent = won ? '守住了' : `第 ${game.wave + 1} 波失守`;
     $('result-sub').textContent = `用时 ${clock(game.time)} · 基地剩余 ${game.baseHp}/${CONFIG.base.hp} · ${describe(game.settings)}`;
     const drought = s.drought.count ? `${s.drought.count} 块（${typeById[s.drought.type].name}）` : '没等过';
     const rows = [
       ['放置数', s.placed], ['激活数', s.activated],
       ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
-      ['最久没等到想凑的', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
+      ['最久没等到', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
     ];
     $('result-stats').replaceChildren(...rows.map(([k, v]) => {
       const div = document.createElement('div');
@@ -267,7 +286,7 @@
   const slotButtons = slots.map((_, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.append(Object.assign(document.createElement('canvas'), { width: 96, height: 96 }));
+    btn.append(Object.assign(document.createElement('canvas'), { width: 128, height: 128 }));
     const pick = () => {
       if (!running || slots[i] === null) return false;
       move = null;
@@ -284,7 +303,9 @@
 
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !running) return;
+    if (e.key !== 'Escape') return;
+    if (!$('codex').hidden) { closeCodex(); return; }
+    if (!running) return;
     if (move) move = null;
     else pause();
   });
@@ -299,16 +320,46 @@
     cache.set(key, value);
     apply(value);
   }
-  const text = (el, v) => set(el, v, () => { el.textContent = v; });
+  const text = (node, v) => set(node, v, () => { node.textContent = v; });
 
-  function drawLegend() {
-    $('legend').replaceChildren(...CONFIG.blocks.slice(0, 4).map((t) => {
-      const li = document.createElement('li');
-      const c = Object.assign(document.createElement('canvas'), { width: 72, height: 72 });
-      Renderer.drawIcon(c, t);
-      li.append(c, t.attack === 'heal' ? `${t.name}（血厚，激活后修复周围）` : t.attack === 'missile' ? `${t.name}（只打空中）` : t.name);
-      return li;
+  // 按攻击方式说明作用：[图例短句, 图鉴一句话]
+  const ROLES = {
+    laser: ['打最近的', '瞬间命中最近的敌人，空中地面都打'],
+    pulse: ['打一圈', '伤害身边一圈的所有敌人'],
+    missile: ['只打空中', '追踪飞行敌人，打不到地面'],
+    heal: ['当墙、修复', '血厚，适合当墙；激活后修复周围的方块'],
+  };
+  const el = (tag, props, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids);
+    return node;
+  };
+  const icon = (draw) => {
+    const c = el('canvas', { width: 128, height: 128 });
+    draw(c);
+    return c;
+  };
+
+  /** 菜单和图鉴的内容都来自 CONFIG，只需生成一次 */
+  function drawGuides() {
+    const basic = CONFIG.blocks.slice(0, 4);
+    $('rule-merge').textContent = `同种灰块上下左右连上 ${CONFIG.fall.mergeCount} 个就合成并激活；同级的还能再合成，最高 ${CONFIG.fall.maxLevel} 级。`;
+    $('rule-goal').textContent = `${CONFIG.timing.prep} 秒后敌人从右边来，守住左边的基地，共 ${CONFIG.waves.length} 波。`;
+    $('legend').replaceChildren(...basic.map((t) => el('li', {},
+      icon((c) => Renderer.drawTile(c, t, 1)),
+      el('span', {}, el('b', { textContent: t.name }), el('small', { textContent: ROLES[t.attack][0] })))));
+    $('codex-blocks').replaceChildren(...basic.map((t) => el('li', {},
+      icon((c) => Renderer.drawTile(c, t, 1)),
+      el('div', {}, el('b', { textContent: t.name }), el('p', { textContent: ROLES[t.attack][1] })))));
+    $('codex-foes').replaceChildren(...Object.entries(CONFIG.enemies).map(([kind, c]) => {
+      const first = CONFIG.waves.findIndex((w) => w.enemies[kind]);
+      const tags = [el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' })];
+      if (first >= 0) tags.push(el('i', { textContent: `第 ${first + 1} 波` }));
+      return el('li', {},
+        icon((cv) => Renderer.drawFoeIcon(cv, kind, c)),
+        el('div', {}, el('b', { textContent: c.name }), ...tags, el('p', { textContent: c.desc })));
     }));
+    $('waves').replaceChildren(...CONFIG.waves.map(() => el('span', {}, el('i', {}))));
   }
 
   function syncPanels() {
@@ -321,7 +372,7 @@
       set(`slot${i}`, item ? item.type : '', (type) => {
         btn.classList.toggle('empty', !type);
         btn.setAttribute('aria-label', type ? typeById[type].name : '空位');
-        Renderer.drawIcon(btn.firstChild, typeById[type]);
+        Renderer.drawTile(btn.firstChild, typeById[type]);
       });
       set(`on${i}`, !!item && src === item.id && !move, (on) => btn.classList.toggle('on', on));
     });
@@ -331,27 +382,50 @@
     else $('deal').style.transform = '';
 
     set('stash', game.stashed ? game.stashed.type : '', (type) => {
-      Renderer.drawIcon($('stash').firstChild, typeById[type]);
+      Renderer.drawTile($('stash').querySelector('canvas'), typeById[type]);
       $('stash').classList.toggle('none', !type);
+      $('stash').lastChild.textContent = type ? '取出' : '空';
     });
     set('stashOn', src === 'stash' && !move, (on) => $('stash').classList.toggle('picked', on));
 
+    const usable = { move: game.board.stacks.some((s) => s.length), freeze: game.enemies.length > 0 };
     for (const name of ['move', 'freeze']) {
       const left = game.cooldowns[name];
       const btn = $(`skill-${name}`);
+      const cooling = left > 0;
+      set(`${name}Cool`, cooling, () => btn.classList.toggle('cooling', cooling));
+      set(`${name}Ready`, !cooling && usable[name], (on) => btn.classList.toggle('ready', on));
       btn.style.setProperty('--cool', left / CONFIG.skills[name].cooldown);
-      text(btn.lastChild, left > 0 ? `${Math.ceil(left)} 秒` : name === 'move' && move ? '取消' : '可用');
+      text(btn.querySelector('em'), cooling ? String(Math.ceil(left)) : '');
+      text(btn.lastChild, cooling ? '冷却中' : name === 'move' && move ? '取消' : usable[name] ? '可用' : name === 'move' ? '没方块' : '没敌人');
     }
     set('moveOn', !!move, (on) => $('skill-move').classList.toggle('on', on));
 
     text($('hp'), `${game.baseHp}/${CONFIG.base.hp}`);
-    set('low', game.baseHp <= CONFIG.base.hp * 0.35, (low) => $('hp').parentNode.classList.toggle('low', low));
+    set('hpFill', game.baseHp / CONFIG.base.hp, (v) => { $('hp-fill').style.transform = `scaleX(${v})`; });
+    set('low', game.baseHp <= CONFIG.base.hp * 0.35, (low) => $('hp').closest('.base').classList.toggle('low', low));
     const total = CONFIG.waves.length;
     const left = game.countdown();
     if (game.phase === 'prep') { text($('phase'), `准备 ${Math.ceil(left)} 秒`); text($('phase-sub'), '先铺方块'); }
     else if (game.phase === 'gap') { text($('phase'), `第 ${game.wave + 2} 波 ${Math.ceil(left)} 秒后`); text($('phase-sub'), `共 ${total} 波`); }
     else { text($('phase'), `第 ${game.wave + 1}/${total} 波`); text($('phase-sub'), `剩 ${game.toSpawn.length + game.enemies.length} 个敌人`); }
-    set('alert', game.phase === 'wave' || (left !== null && left <= 5), (on) => $('phase').parentNode.classList.toggle('alert', on));
+    set('alert', game.phase === 'wave' || (left !== null && left <= 5), (on) => $('phase').closest('.phase').classList.toggle('alert', on));
+    syncWaves();
+  }
+
+  /** 波次进度：打完的填满，当前波按消灭的敌人填，下一波闪烁 */
+  function syncWaves() {
+    const { phase, wave } = game;
+    const next = phase === 'prep' || phase === 'gap' ? wave + 1 : -1;
+    [...$('waves').children].forEach((seg, i) => {
+      let done = i < wave || (i === wave && (phase === 'gap' || phase === 'won')) ? 1 : 0;
+      if (i === wave && (phase === 'wave' || phase === 'lost')) {
+        const all = Object.values(CONFIG.waves[i].enemies).reduce((a, b) => a + b, 0);
+        done = Math.max(0, 1 - (game.toSpawn.length + game.enemies.length) / all);
+      }
+      set(`wave${i}`, done, () => { seg.firstChild.style.transform = `scaleX(${done})`; });
+      set(`waveState${i}`, i === next ? 'next' : i === wave && phase === 'wave' ? 'now' : '', (c) => { seg.className = c; });
+    });
   }
 
   // ---------- 主循环 ----------
@@ -383,7 +457,7 @@
     requestAnimationFrame(frame);
   }
 
-  drawLegend();
+  drawGuides();
   layout();
   requestAnimationFrame((t) => { last = t; frame(t); });
 

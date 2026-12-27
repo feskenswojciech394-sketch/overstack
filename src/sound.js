@@ -24,6 +24,7 @@ var Sound = (() => {
     wave: () => { for (let i = 0; i < 3; i++) { tone(620, 0.26, { type: 'sawtooth', vol: 0.09, delay: i * 0.55 }); tone(440, 0.26, { type: 'sawtooth', vol: 0.09, delay: i * 0.55 + 0.27 }); } },
     blast: () => tone(220, 0.3, { type: 'sawtooth', to: 40 }),
     blockBreak: () => tone(300, 0.14, { type: 'square', vol: 0.05, to: 90 }),
+    foeHit: () => tone(190, 0.09, { type: 'triangle', vol: 0.045, to: 80 }),
     baseHit: () => tone(110, 0.4, { type: 'square', vol: 0.12, to: 50 }),
     lastStand: () => { tone(90, 0.7, { type: 'sawtooth', to: 700 }); tone(700, 0.6, { type: 'triangle', delay: 0.6, to: 900 }); },
     freeze: () => tone(1400, 0.5, { to: 500 }),
