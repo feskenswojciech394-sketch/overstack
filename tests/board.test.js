@@ -225,31 +225,55 @@ test('塌落途中经过也会空中吸附', () => {
   assert.deepEqual(merges().map((m) => [m.air, m.row, m.chain]), [[true, 2, 2]]);
 });
 
-test('连成 4 个、5 个时只消耗 3 个', () => {
+test('连上 4 个：升 1 级，标记护盾；连上 5 个：直接升 2 级', () => {
   const four = setup('aa.a');
   four.drop(2, 'a');
   four.board.settle();
-  assert.equal(show(four.board), 'a.A.');
+  assert.equal(show(four.board), '..A.');
+  assert.deepEqual([four.merges()[0].level, four.merges()[0].tier.count, four.merges()[0].tier.shield], [1, 4, 1]);
 
   const five = setup('aa.aa');
+  assert.equal(five.board.preview(2, 'a').tier.count, 5);
   five.drop(2, 'a');
   five.board.settle();
-  assert.equal(show(five.board), 'a.A.a');
+  assert.equal(show(five.board), '..2..');
+  assert.deepEqual([five.merges()[0].from, five.merges()[0].level, five.merges()[0].eaten.length], [0, 2, 4]);
 });
 
-test('横竖同时连上时只消耗最近的 3 个，多的留下', () => {
+test('升两级会超过上限时退到下一档：五个 2 级按四合一算，多的一个留下', () => {
+  const { board, drop, merges } = setup('AA.AA');
+  board.forEach((b) => { b.level = 2; });
+  drop(2, 'a', 2);
+  board.settle();
+  assert.deepEqual([merges()[0].level, merges()[0].tier.count], [3, 4]);
+  assert.equal(board.stacks.flat().length, 2);
+});
+
+test('连上 6 个以上：只消耗最近的 5 个，多的留在原地', () => {
   const { board, drop, merges } = setup(`
-    .aa
-    abc
+    aa.aa
+    bcabc
+    cbacb`);
+  drop(2, 'a');
+  board.settle();
+  assert.equal(merges().length, 1);
+  assert.deepEqual([merges()[0].level, merges()[0].tier.count], [2, 5]);
+  assert.equal(board.stacks.flat().filter((b) => b.type === 'a' && b.level === 0).length, 2);
+});
+
+test('横竖同时连上 4 个：形状不限，一起算', () => {
+  const { board, drop, merges } = setup(`
+    .ab
+    acc
     acb`);
   drop(0, 'a');
   board.settle();
   assert.equal(merges().length, 1);
-  assert.equal(merges()[0].air, false);
+  assert.equal(merges()[0].tier.count, 4);
   assert.equal(show(board), art(`
-    ..a
-    Abc
-    acb`));
+    ..b
+    .cc
+    Acb`));
 });
 
 test('空中吸附：右侧两个', () => {

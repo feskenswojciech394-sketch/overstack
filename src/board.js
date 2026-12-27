@@ -10,10 +10,11 @@
  *
  * 规则细节：
  *  - 同种同级、上下左右相连满 3 个就合成，形状不限；斜着不算相连。
- *  - 只消耗正好 3 个，多出来的留在原地。优先消耗离合成点最近的，同样近时先左右、后上下。
+ *  - 一次连上的越多越划算，档位见 merges：3 个升 1 级，4 个升 1 级带护盾，5 个升 2 级。
+ *    只消耗那一档的个数，多出来的留在原地。优先消耗离合成点最近的，同样近时先左右、后上下。
  *  - 玩家投下的方块触发：合成在它所在的那格；塌落触发：合成在三个里居中的那格
  *    （三格相连时，总有一格同时挨着另外两格）。
- *  - 合成后升 1 级，到 maxLevel 就不再合成。
+ *  - 升级不会超过 maxLevel：升两级会超时，退到下一档；到顶就不再合成。
  *  - 空中吸附对所有正在下落的方块生效，只和已落定的方块配对。合成后继续往下落。
  *  - 连锁数：直接触发的合成是 1；由那次合成引起的（塌落或接着升级）是 2，依此类推。
  */
@@ -21,10 +22,14 @@ var Board = (() => {
   const EPS = 1e-6;
   const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
+  const MERGES = [{ count: 3, up: 1 }, { count: 4, up: 1, shield: 1 }, { count: 5, up: 2 }];
+
   class Board {
     /** onEvent(e)：e.type 为 'merge' 或 'land' */
-    constructor({ cols, rows, mergeCount = 3, maxLevel = 3, dropSpeed = 13, collapseSpeed = 9, collapseDelay = 0, onEvent = () => {} }) {
-      Object.assign(this, { cols, rows, mergeCount, maxLevel, dropSpeed, collapseSpeed, collapseDelay, onEvent });
+    constructor({ cols, rows, merges = MERGES, maxLevel = 3, dropSpeed = 13, collapseSpeed = 9, collapseDelay = 0, onEvent = () => {} }) {
+      Object.assign(this, { cols, rows, maxLevel, dropSpeed, collapseSpeed, collapseDelay, onEvent });
+      this.merges = [...merges].sort((a, b) => b.count - a.count);
+      this.mergeCount = this.merges.at(-1).count; // 至少几个才合成
       this.stacks = Array.from({ length: cols }, () => []);
       this.falling = [];
       this.pending = [];
@@ -72,14 +77,16 @@ var Board = (() => {
       this.stacks.forEach((s, col) => s.forEach((b, row) => fn(b, col, row)));
     }
 
-    /** 预测把一个方块投到这一列会停在哪、会不会合成 */
+    /** 预测把一个方块投到这一列会停在哪、会不会合成；会的话附上是哪一档（tier） */
     preview(col, type, level = 0) {
       if (!this.canDrop(col)) return null;
       const height = this.columnCount(col);
       for (let row = this.rows - 1; row > height; row--) {
-        if (this._group(col, row, type, level)) return { col, row, merge: true, air: true };
+        const group = this._group(col, row, type, level);
+        if (group) return { col, row, merge: true, air: true, tier: this._tier(group.length, level) };
       }
-      return { col, row: height, merge: !!this._group(col, height, type, level), air: false };
+      const group = this._group(col, height, type, level);
+      return { col, row: height, merge: !!group, air: false, tier: group && this._tier(group.length, level) };
     }
 
     // ---------- 操作 ----------
@@ -106,7 +113,7 @@ var Board = (() => {
       for (const kind of ['drop', 'collapse']) {
         for (const l of landed) {
           const { level } = l.block;
-          // 一次落定可能连上不止 3 个，合成后剩下的再看一遍
+          // 一次落定可能连上很多个，合成后剩下的再看一遍
           while (l.kind === kind && l.block.level === level && this._mergeAt(l.block, kind === 'drop', tags));
         }
       }
@@ -138,6 +145,11 @@ var Board = (() => {
         }
       }
       return cells.length >= this.mergeCount ? cells : null;
+    }
+
+    /** 连上 n 个能用的最高一档 */
+    _tier(n, level) {
+      return this.merges.find((m) => m.count <= n && level + m.up <= this.maxLevel);
     }
 
     /** 相连的一组里最居中的一格：挨着的同伴最多，其次离中心最近 */
@@ -195,7 +207,7 @@ var Board = (() => {
         const group = this._group(f.col, row, f.block.type, f.block.level);
         if (!group) continue;
         Object.assign(f, { y: row, kind: 'collapse', chain: f.chain + 1, hold: this.collapseDelay, upgraded: true });
-        this._merge(f.block, f.col, row, group.slice(0, this.mergeCount), f.chain, true);
+        this._merge(f.block, f.col, row, group, f.chain, true);
         return true;
       }
       return false;
@@ -207,10 +219,11 @@ var Board = (() => {
       const group = at && this._group(at.col, at.row, block.type, block.level);
       if (!group) return false;
       const keep = inPlace ? at : this._middle(group);
-      const cells = this._group(keep.col, keep.row, block.type, block.level).slice(0, this.mergeCount);
+      const reach = this._group(keep.col, keep.row, block.type, block.level);
+      const cells = reach.slice(0, this._tier(reach.length, block.level).count);
       const chain = 1 + Math.max(...cells.map((c) => tags.get(this.get(c.col, c.row).id) || 0));
       const upgraded = this.get(keep.col, keep.row);
-      this._merge(upgraded, keep.col, keep.row, cells, chain, false);
+      this._merge(upgraded, keep.col, keep.row, reach, chain, false);
       // 原地没动的不会再触发落定，单独排队检查下一级；会往下掉的等落定时检查
       if (this.find(upgraded.id)) this.pending.push({ block: upgraded, chain, hold: this.collapseDelay });
       return true;
@@ -222,12 +235,14 @@ var Board = (() => {
       for (const { block, chain } of due) this._mergeAt(block, true, new Map([[block.id, chain]]));
     }
 
-    _merge(keep, col, row, cells, chain, air) {
-      const used = cells.filter((c) => c.col !== col || c.row !== row);
-      keep.level++;
+    _merge(keep, col, row, group, chain, air) {
+      const from = keep.level;
+      const tier = this._tier(group.length, from);
+      const used = group.slice(0, tier.count).filter((c) => c.col !== col || c.row !== row);
+      keep.level += tier.up;
       // 同一列从上往下拿，行号才不会错位
-      for (const c of [...used].sort((a, b) => b.row - a.row)) this._take(c.col, c.row, chain);
-      this.onEvent({ type: 'merge', block: keep, col, row, level: keep.level, consumed: used, chain, air });
+      const eaten = [...used].sort((a, b) => b.row - a.row).map((c) => this._take(c.col, c.row, chain));
+      this.onEvent({ type: 'merge', block: keep, col, row, from, level: keep.level, tier, consumed: used, eaten, chain, air });
     }
 
     _take(col, row, chain) {

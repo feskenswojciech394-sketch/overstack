@@ -190,7 +190,11 @@
   }
   function listen(events) {
     for (const e of events) {
-      if (e.type === 'merge') sayOnce(e.level === 1 ? 'merge' : 'upgrade');
+      if (e.type === 'merge') {
+        sayOnce(e.from === 0 ? 'merge' : 'upgrade');
+        if (e.tier.shield) sayOnce('shield');
+        else if (e.tier.up > 1) sayOnce('jump');
+      }
       else if (e.type === 'lastStand') sayOnce('lastStand', true);
       else if (e.type === 'wave') {
         // 第一种新敌人和开场白合成一句，其余的排队
@@ -292,6 +296,7 @@
     const rows = [
       ['放置数', s.placed], ['激活数', s.activated],
       ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
+      ...CONFIG.fall.merges.filter((m) => m.shield || m.up > 1).map((m) => [`${m.count} 合 1`, `${s.merges[m.count] || 0} 次`]),
       ['最久没等到', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
     ];
     $('result-stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
@@ -505,9 +510,9 @@
           el('b', { textContent: c.name }), el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' }), el('i', { textContent: `第 ${first + 1} 波出现` }),
           el('p', { textContent: `${c.desc}。${lore}` }), el('p', { textContent: `应对：${tip}`, className: 'tip' }))), c.color);
     }));
-    $('codex-blocks').replaceChildren(...[...basic, typeById.barrier].map((t) => tint(el('li', {},
+    $('codex-blocks').replaceChildren(...[...basic, typeById.barrier, ...CONFIG.blocks.slice(4).filter((t) => !t.special)].map((t) => tint(el('li', {},
       tile(t.id, 1),
-      el('div', {}, el('b', { textContent: t.name }), el('p', { textContent: `${STORY.tiles[t.attack].role}。${STORY.tiles[t.attack].lore}` }))), t.color)));
+      el('div', {}, el('b', { textContent: t.name }), basic.includes(t) || t.special ? '' : el('i', { textContent: '10 种模式' }), el('p', { textContent: `${STORY.tiles[t.attack].role}。${STORY.tiles[t.attack].lore}` }))), t.color)));
     $('waves').replaceChildren(...CONFIG.waves.map(() => el('span', {}, el('i', {}))));
 
     const arrow = (d) => {
@@ -516,13 +521,15 @@
       return box.firstChild;
     };
     const [a, b, c, d] = basic.map((t) => t.id);
-    const { mergeCount } = CONFIG.fall;
+    const { merges, maxLevel } = CONFIG.fall;
+    const [merge, shield, jump] = [merges[0], merges.find((m) => m.shield), merges.find((m) => m.up > 1)].map((m) => m.count);
     const pics = [
       [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(d, 0))],
-      [...Array.from({ length: mergeCount }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
+      [...Array.from({ length: merge }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
+      [tile(c, 0), tile(c, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(c, 0), tile(c, 0)],
       [tile('barrier', 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
     ];
-    const fill = { merge: mergeCount, level: CONFIG.fall.maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };
+    const fill = { merge, shield, jump, level: maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };
     const text = (t) => t.replace(/\{(\w+)\}/g, (_, k) => fill[k]);
     $('brief-list').replaceChildren(...STORY.brief.map((r, i) => el('li', {},
       el('div', { className: 'pic' }, ...pics[i]), el('b', { textContent: text(r.title) }), el('p', { textContent: text(r.text) }))));
@@ -533,8 +540,8 @@
     Tiles.icon(document.querySelector('.fused'), a, 2);
   }
 
-  /** 现在放下就能合成的种类。遍历所有列，不必每帧算 */
-  let fits = new Set();
+  /** 现在放下就能合成的种类 → 最好能到哪一档。遍历所有列，不必每帧算 */
+  let fits = new Map();
   let fitTimer = 0;
   function syncFits(dt) {
     fitTimer -= dt;
@@ -542,7 +549,11 @@
     fitTimer = 0.15;
     const cols = Array.from({ length: game.board.cols }, (_, c) => c);
     const inHand = new Set(game.queue.map((q) => q.type));
-    fits = new Set([...inHand].filter((type) => cols.some((c) => game.board.preview(c, type)?.merge)));
+    fits = new Map();
+    for (const type of inHand) {
+      const best = Math.max(0, ...cols.map((c) => game.board.preview(c, type)?.tier?.count || 0));
+      if (best) fits.set(type, CONFIG.fall.merges.find((m) => m.count === best));
+    }
   }
 
   function syncPanels() {
@@ -559,7 +570,9 @@
         btn.children[1].replaceChildren(...[...(type ? typeById[type].name : '')].map((ch) => el('span', { textContent: ch }))); // 竖排
         if (type) tint(btn, typeById[type].color);
       });
-      set(`fit${i}`, !!item && fits.has(item.type), (on) => btn.classList.toggle('fit', on));
+      const tier = item && fits.get(item.type);
+      set(`fit${i}`, !!tier, (on) => btn.classList.toggle('fit', on));
+      if (tier) text(btn.lastChild, tier.up > 1 ? `升 ${tier.up} 级` : tier.shield ? '带护盾' : '可合成');
       set(`on${i}`, !!item && src === item.id && !move, (on) => btn.classList.toggle('on', on));
     });
     const full = game.queueFull;

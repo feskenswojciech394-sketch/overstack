@@ -7,6 +7,7 @@ var Renderer = (() => {
   const TILE = 1.7;  // 方块贴图边长（格），多出来的是发光边距
   const BASE = 1.9;  // 基地占的宽度（格）
   const MERGE = '#ff9a3c'; // “能合成”的提示色，和队列里的“可合成”标记一致
+  const SHIELD = '#8df1ff';
   const BACK_FPS = 20;     // 背景只有缓慢的雾和微光，不必每帧重画
   const FONT = 'system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -96,11 +97,26 @@ var Renderer = (() => {
             add(0.16, { ...e, kind: 'beam' });
             flash(e.tx, e.ty, 0.7, e.color, 0.16);
             break;
+          case 'intercept':
+            add(0.12, { ...e, kind: 'beam' });
+            flash(e.tx, e.ty, 1.1, e.color, 0.2);
+            burst(e.tx, e.ty, e.color, 6, 3.5);
+            break;
+          case 'cut': burst(e.x, e.y, '#ffe6b0', 3, 4, 8); break;
+          case 'mineBlast':
+            flash(e.x, e.y, e.range * 1.9, e.color, 0.3);
+            add(0.35, { kind: 'wave', x: e.x, y: e.y, range: e.range, color: e.color });
+            burst(e.x, e.y, e.color, 9, 5, 9);
+            break;
+          case 'shieldBreak':
+            flash(e.col + 0.5, e.row + 0.5, 1.8, SHIELD, 0.25);
+            burst(e.col + 0.5, e.row + 0.5, SHIELD, 12, 4);
+            break;
           case 'pulse': add(0.45, { ...e, kind: 'wave' }); break;
           case 'heal': add(0.5, { ...e, kind: 'mend' }); break;
           case 'hit':
-            flash(e.x, e.y, 0.9, color);
-            burst(e.x, e.y, color, 5, 3);
+            flash(e.x, e.y, e.heavy ? 1.7 : 0.9, color);
+            burst(e.x, e.y, color, e.heavy ? 11 : 5, e.heavy ? 5 : 3);
             break;
           case 'kill': add(0.6, { kind: 'death', foe: e.kind, x: e.x, y: e.y, seed: Math.random() }); break;
           case 'foeHit':
@@ -128,8 +144,12 @@ var Renderer = (() => {
             flash(x, y, 3, e.color, 0.4);
             add(0.5, { kind: 'wave', x, y, range: 1.5, color: e.color });
             burst(x, y, e.color, 14, 4.5);
-            const text = e.chain > 1 ? `连锁 ×${e.chain}` : e.level > 1 ? `${e.level} 级` : e.air ? '空中合成' : '';
-            if (text) add(1.1, { kind: 'text', x, y: y + 0.6, text, color: e.color, size: e.chain > 1 ? 0.55 + e.chain * 0.12 : 0.5 });
+            if (e.tier.shield) add(0.6, { kind: 'wave', x, y, range: 1.1, color: SHIELD });
+            if (e.tier.up > 1) { flash(x, y, 5, '#ffffff', 0.35); add(0.7, { kind: 'wave', x, y, range: 2.6, color: e.color }); }
+            const rank = e.tier.up > 1 ? `直升 ${e.level} 级` : e.level > 1 ? `${e.level} 级` : '';
+            const parts = [e.chain > 1 && `连锁 ×${e.chain}`, rank, e.tier.shield && '护盾'].filter(Boolean);
+            const text = parts.join(' · ') || (e.air ? '空中合成' : '');
+            if (text) add(1.1, { kind: 'text', x, y: y + 0.6, text, color: e.color, size: e.chain > 1 ? 0.5 + e.chain * 0.1 : e.tier.up > 1 ? 0.62 : 0.5 });
             break;
           }
           case 'wave': this.banner = { text: `第 ${e.wave + 1} 次潮涌`, color: '#ff5a4a', age: 0 }; break;
@@ -205,6 +225,16 @@ var Renderer = (() => {
       game.board.forEach((b, col, row) => this._block(b, col, row));
       for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y);
       this._links(game.board);
+      const guard = (b, col, y) => { if (b.shield > 0) Tiles.drawShield(ctx, this.X(col + 0.5), this.Y(y + 0.5), s, b, b.shield / b.maxHp); };
+      ctx.globalAlpha = 0.8 + 0.2 * Math.sin(this.clock * 3);
+      game.board.forEach((b, col, row) => guard(b, col, row));
+      for (const f of game.board.falling) if (f.y < rows + 0.6) guard(f.block, f.col, f.y);
+      ctx.globalAlpha = 1;
+      for (const m of game.mines) {
+        const k = Math.min(1, m.age / m.flight);
+        const y = m.y0 + (0.02 - m.y0) * k + Math.sin(k * Math.PI) * 1.4;
+        Arms.mine(ctx, this.X(m.x0 + (m.x - m.x0) * k), this.Y(y), s, m.color, this.clock + m.x, k);
+      }
       if (view.moving) this._moveHints(game, view);
       if (view.type) this._matchHints(game, view);
 
@@ -212,6 +242,7 @@ var Renderer = (() => {
       for (const sh of game.foeShots) {
         Foes.drawShot(ctx, sh.kind, this.X(sh.x), this.Y(sh.y), s, Math.atan2(sh.y - sh.ty, sh.tx - sh.x), this.clock);
       }
+      for (const d of game.drones) Arms.drone(ctx, this.X(d.x), this.Y(d.y), s, d.color, this.clock, !!d.target);
       this._shots(game);
       this._effects(dt);
       ctx.restore();
@@ -299,21 +330,29 @@ var Renderer = (() => {
       const p = game.board.preview(col, view.type, view.level);
       const size = s * TILE;
       ctx.globalAlpha = p.merge ? 0.85 : 0.6;
-      ctx.drawImage(this._sprite(view.type, view.level + (p.merge ? 1 : 0)), this.X(col + 0.5) - size / 2, this.Y(p.row + 0.5) - size / 2, size, size);
+      const level = view.level + (p.merge ? p.tier.up : 0);
+      const [cx, cy] = [this.X(col + 0.5), this.Y(p.row + 0.5)];
+      ctx.drawImage(this._sprite(view.type, level), cx - size / 2, cy - size / 2, size, size);
+      if (p.merge && p.tier.shield) Tiles.drawShield(ctx, cx, cy, s, { type: view.type, level }, 1);
       ctx.globalAlpha = 1;
+      const perk = p.merge && this._perk(p.tier);
+      if (perk) this._text(`${p.tier.count} 合 1 · ${perk}`, Math.min(this.X(this.cfg.grid.cols - 1.6), Math.max(this.X(1.6), cx)), cy - s * 0.78, s * 0.42, p.tier.shield ? SHIELD : MERGE);
     }
+
+    /** 这一档比三合一多了什么 */
+    _perk(tier) { return tier.up > 1 ? `升 ${tier.up} 级` : tier.shield ? '带护盾' : ''; }
 
     /** 场上和手里这块同种同级的打上角标；放下就能合成的列，在顶上画箭头 */
     _matchHints(game, view) {
       const { ctx, s } = this;
       const { cols, rows } = this.cfg.grid;
-        const beat = 0.5 + 0.5 * Math.sin(this.clock * 5);
+      const beat = 0.5 + 0.5 * Math.sin(this.clock * 5);
       const key = `${view.type}${view.level}${view.picked}`;
       if (key !== this.hints.key || this.clock - this.hints.at > 0.15) {
         const list = [];
         for (let col = 0; col < cols; col++) {
           const p = game.board.preview(col, view.type, view.level);
-          if (p && p.merge) list.push(col);
+          if (p && p.merge) list.push({ col, tier: p.tier });
         }
         this.hints = { key, at: this.clock, cols: list };
       }
@@ -332,7 +371,7 @@ var Renderer = (() => {
       });
       ctx.stroke();
 
-      for (const col of this.hints.cols) {
+      for (const { col, tier } of this.hints.cols) {
         const x = this.X(col + 0.5);
         const y = this.Y(rows) + s * (0.12 + 0.1 * beat);
         ctx.globalAlpha = 0.14;
@@ -344,6 +383,9 @@ var Renderer = (() => {
         ctx.lineTo(x + s * 0.3, y + s * 0.18); ctx.lineTo(x, y + s * 0.36); ctx.lineTo(x - s * 0.3, y + s * 0.18);
         ctx.closePath();
         ctx.fill();
+        // 比三合一更划算的列，箭头下面写明
+        const perk = this._perk(tier);
+        if (perk && !(view.aim && view.aim.col === col)) this._text(perk, x, y + s * 0.62, s * 0.3, tier.shield ? SHIELD : MERGE);
       }
       ctx.globalAlpha = 1;
     }
@@ -369,6 +411,7 @@ var Renderer = (() => {
         t: this.foeClock, seed: e.seed, biting: e.biting, hurt: e.hurt > 0,
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
       });
+      if (e.burn > 0) Arms.fire(ctx, x, y + r * 0.5, r, this.clock, e.seed, e.burn);
       if (e.hp < e.maxHp) this._bar(x, y - r * 1.35 - s * 0.08, s * 0.55, e.hp / e.maxHp, '#ff5a4a');
     }
 
@@ -376,18 +419,10 @@ var Renderer = (() => {
       const { ctx, s } = this;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.lineCap = 'round';
       for (const sh of game.shots) {
-        for (const [len, w, a] of [[0.9, 0.08, 0.35], [0.5, 0.13, 0.6]]) {
-          ctx.globalAlpha = a;
-          ctx.strokeStyle = sh.color;
-          ctx.lineWidth = s * w;
-          ctx.beginPath();
-          ctx.moveTo(this.X(sh.x - sh.dx * len), this.Y(sh.y - sh.dy * len));
-          ctx.lineTo(this.X(sh.x), this.Y(sh.y));
-          ctx.stroke();
-        }
-        this._glow(sh.color, sh.x, sh.y, 0.8);
+        const { attack } = sh.from;
+        Arms.shot(ctx, attack, this.X(sh.x), this.Y(sh.y), sh.dx, -sh.dy, s, sh.color);
+        this._glow(sh.color, sh.x, sh.y, attack === 'burn' ? 1.3 : attack === 'guard' ? 0.5 : 0.8);
       }
       ctx.restore();
     }

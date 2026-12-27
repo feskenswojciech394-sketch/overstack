@@ -8,7 +8,7 @@ var Sound = (() => {
   let musicOn = true;
   const syncMusic = () => Music.setVolume(musicOn && !muted ? 1 : 0); // 静音时音乐也不再计算
   const lastAt = {};
-  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, land: 0.05, heal: 0.6 };
+  const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, cut: 0.12, intercept: 0.08, mineBlast: 0.08, shieldBreak: 0.1, land: 0.05, heal: 0.6 };
 
   function build() {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -134,10 +134,19 @@ var Sound = (() => {
       const up = (e.chain - 1) * 3 + (e.level - 1) * 5;
       [0, 7, 12].forEach((n, i) => tone(294 * 2 ** ((n + up) / 12), 0.5, { delay: i * 0.055, vol: 0.09, fm: [2.01, 1.1], wet: true }));
       tone(73, 0.4, { vol: 0.16, to: 110 });
+      if (e.tier.up > 1) [19, 24].forEach((n, i) => tone(294 * 2 ** ((n + up) / 12), 0.7, { delay: 0.18 + i * 0.07, vol: 0.08, fm: [2.01, 1.1], wet: true }));
+      if (e.tier.shield) { burst(900, 0.5, { type: 'bandpass', vol: 0.05, to: 4200, q: 3, attack: 0.12, wet: true }); tone(1175, 0.6, { vol: 0.035, delay: 0.16, fm: [1.5, 0.3], wet: true }); }
     },
     laser: () => tone(1500, 0.09, { type: 'sawtooth', vol: 0.014, to: 380 }),
     pulse: () => { tone(85, 0.3, { vol: 0.13, to: 38 }); burst(260, 0.22, { vol: 0.05, to: 900 }); },
-    shoot: () => burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 }),
+    shoot: (e) => {
+      if (e.heavy) { tone(190, 0.24, { type: 'sawtooth', vol: 0.05, to: 48 }); burst(3200, 0.16, { vol: 0.09, to: 300 }); }
+      else burst(700, 0.22, { type: 'bandpass', vol: 0.05, to: 2600, q: 2 });
+    },
+    intercept: () => { burst(3400, 0.09, { type: 'bandpass', vol: 0.07, to: 1200, q: 2 }); tone(1320, 0.12, { vol: 0.03, to: 660 }); },
+    cut: () => burst(4200, 0.08, { type: 'bandpass', vol: 0.03, to: 2600, q: 7 }),
+    mineBlast: () => { tone(105, 0.3, { vol: 0.16, to: 34 }); burst(1000, 0.26, { vol: 0.1, to: 120 }); },
+    shieldBreak: () => { burst(5200, 0.26, { type: 'highpass', vol: 0.05, to: 2400, wet: true }); tone(988, 0.25, { vol: 0.04, to: 370, fm: [2.76, 0.8] }); },
     kill: () => { burst(1100, 0.13, { type: 'bandpass', vol: 0.11, to: 240, q: 5 }); tone(330, 0.14, { vol: 0.03, to: 95, fm: [0.37, 1.4] }); },
     blast: () => { tone(130, 0.4, { vol: 0.2, to: 30 }); burst(1500, 0.38, { vol: 0.16, to: 110 }); },
     blockBreak: () => { burst(2400, 0.2, { type: 'bandpass', vol: 0.12, to: 500, q: 1.4 }); tone(410, 0.24, { vol: 0.05, to: 130, fm: [1.41, 1.6] }); },

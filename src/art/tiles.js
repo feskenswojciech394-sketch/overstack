@@ -457,6 +457,43 @@ var Tiles = (() => {
       ctx.globalAlpha = 1;
     },
 
+    /** 护盾：沿方块轮廓外沿一圈光。ratio 是剩余比例，按比例缺口 */
+    drawShield(ctx, x, y, s, { type, level }, ratio) {
+      const px = Math.max(1, Math.round(s * (ctx.getTransform().a || 1)));
+      const big = Math.ceil(px * 1.3);
+      const layer = cached(`s${px}|${type}|${level}`, () => {
+        const white = offscreen(px);
+        const wc = white.getContext('2d');
+        wc.fillStyle = '#ffffff';
+        wc.fillRect(0, 0, px, px);
+        const solid = cut(white, type, level, px);
+        const c = offscreen(big);
+        const cc = c.getContext('2d');
+        const grow = (r) => {
+          for (let i = 0; i < 24; i++) cc.drawImage(solid, (big - px) / 2 + Math.cos((i / 24) * TAU) * r * px, (big - px) / 2 + Math.sin((i / 24) * TAU) * r * px);
+        };
+        grow(0.085);
+        cc.globalCompositeOperation = 'destination-out';
+        grow(0.035);
+        cc.globalCompositeOperation = 'source-in';
+        cc.fillStyle = '#8df1ff';
+        cc.fillRect(0, 0, big, big);
+        cc.globalCompositeOperation = 'destination-over'; // 里面罩一层很淡的光膜
+        cc.globalAlpha = 0.16;
+        cc.drawImage(solid, (big - px) / 2, (big - px) / 2);
+        return c;
+      });
+      const w = (s * big) / px;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, s, -TAU / 4, -TAU / 4 + TAU * Math.min(1, Math.max(0.04, ratio)));
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(layer, x - w / 2, y - w / 2, w, w);
+      ctx.restore();
+    },
+
     icon(canvas, typeId, level = 0) {
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);

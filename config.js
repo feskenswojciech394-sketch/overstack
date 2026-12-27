@@ -12,7 +12,9 @@ var CONFIG = {
     dropSpeed: 13,        // 玩家投下的方块，格/秒
     collapseSpeed: 9,     // 塌落的方块，格/秒
     collapseDelay: 0.16,  // 塌落前停顿，方便看清连锁
-    mergeCount: 3,        // 相连几个合成
+    // 一次连上几个（count），升几级（up）。shield 是附赠护盾，等于新血量的几倍
+    // 要连上 4、5 个，得先把两边摆好、中间留空，最后补一块
+    merges: [{ count: 3, up: 1 }, { count: 4, up: 1, shield: 1 }, { count: 5, up: 2 }],
     maxLevel: 3,          // 等级上限；下面 levels 表里准备了 5 级，可以直接调到 5
   },
 
@@ -77,25 +79,35 @@ var CONFIG = {
 
   /*
    * 方块种类。前 4 种是正式种类，后面几种只在「10 种」模式出现；special 的不进随机队列。
+   * 每种武器都有自己的专长，但离了专长也照样能打，免得队列里塞满用不上的。
    * attack:
-   *   laser   瞬间命中最近的敌人      pulse  以自己为中心的范围伤害
-   *   missile 追踪弹，只打空中        heal   修复周围一圈方块
-   *   bolt    简单追踪弹，空地都打    wall   不攻击，专门挨打
+   *   laser   瞬间命中最近的敌人，几级就几道光束
+   *   pulse   以自己为中心的范围伤害
+   *   missile 追踪弹，只打空中
+   *   heal    修复周围一圈方块
+   *   bolt    普通追踪弹，空地都打
+   *   lance   重型狙击：挑血最多的打，无视减伤，把地面怪顶退 push 格
+   *   guard   平时打最近的敌人；范围内有敌弹时另外拦截，每 intercept 秒一发
+   *   mine    往墙外布雷，地面怪踩到就炸 blast 格；每块最多留 stock 颗
+   *   drone   放出飞锯自己追着敌人切，几级就几片
+   *   burn    命中后燃烧 burn.time 秒，期间减伤失效
+   *   wall    不攻击，专门挨打
+   * split 表示「几级就几道」，总伤害平分到每一道上。
    * hp 是未激活时的血量；icon 是 src/art/tiles.js 里的核心名；color 是核心和弹道的颜色，casing 和 trim 是外壳的主色和配色。
    * startLevel 是投下时的等级，默认 0（未激活）；armor 是每次受击固定减伤，至少保留四分之一伤害。
    */
   blocks: [
-    { id: 'laser',   name: '激光',   icon: 'laser',   color: '#ff2f4f', casing: '#6e242d', trim: '#c39a62', hp: 90, attack: 'laser',   cooldown: 0.55, damage: 7,  range: 5.5 },
+    { id: 'laser',   name: '激光',   icon: 'laser',   color: '#ff2f4f', casing: '#6e242d', trim: '#c39a62', hp: 90, attack: 'laser',   cooldown: 0.55, damage: 7,  range: 5.5, split: true },
     { id: 'pulse',   name: '冲击波', icon: 'pulse',   color: '#ffb01f', casing: '#5f479c', trim: '#b48c55', hp: 90, attack: 'pulse',   cooldown: 1.9,  damage: 17, range: 2.8 },
     { id: 'missile', name: '导弹',   icon: 'missile', color: '#1fc8ff', casing: '#24528a', trim: '#b4c6cf', hp: 90, attack: 'missile', cooldown: 1.6,  damage: 34, range: 9, speed: 9 },
     { id: 'repair',  name: '维修',   icon: 'repair',  color: '#35f58c', casing: '#25877f', trim: '#e6dab8', hp: 90, attack: 'heal',    cooldown: 1.2,  amount: 9, range: 1 },
 
-    { id: 'nail',    name: '钉枪',   icon: 'nail',    color: '#b06bff', casing: '#a8683c', trim: '#64508c', hp: 90, attack: 'bolt', cooldown: 1.0, damage: 13, range: 5,   speed: 11 },
-    { id: 'harpoon', name: '鱼叉',   icon: 'harpoon', color: '#ff5cc4', casing: '#33707c', trim: '#b98aa4', hp: 90, attack: 'bolt', cooldown: 1.4, damage: 18, range: 5,   speed: 11 },
-    { id: 'gatling', name: '机枪',   icon: 'gatling', color: '#7f95ff', casing: '#a3483a', trim: '#56629e', hp: 90, attack: 'bolt', cooldown: 0.7, damage: 9,  range: 4.5, speed: 12 },
-    { id: 'mortar',  name: '榴弹',   icon: 'mortar',  color: '#e9f53a', casing: '#6c7a35', trim: '#2f6650', hp: 90, attack: 'bolt', cooldown: 2.0, damage: 27, range: 6,   speed: 10 },
-    { id: 'saw',     name: '飞锯',   icon: 'saw',     color: '#22f0e0', casing: '#8c4570', trim: '#c2a9b8', hp: 90, attack: 'bolt', cooldown: 1.2, damage: 16, range: 5,   speed: 11 },
-    { id: 'flame',   name: '火焰',   icon: 'flame',   color: '#ff7a2a', casing: '#45569a', trim: '#c4764a', hp: 90, attack: 'bolt', cooldown: 1.6, damage: 21, range: 5.5, speed: 11 },
+    { id: 'nail',    name: '钉枪',   icon: 'nail',    color: '#b06bff', casing: '#a8683c', trim: '#64508c', hp: 90, attack: 'bolt',  cooldown: 0.9, damage: 12, range: 5.5, speed: 12 },
+    { id: 'harpoon', name: '鱼叉',   icon: 'harpoon', color: '#ff5cc4', casing: '#33707c', trim: '#b98aa4', hp: 90, attack: 'lance', cooldown: 2.6, damage: 28, range: 8,   speed: 22, push: 0.5 },
+    { id: 'gatling', name: '机枪',   icon: 'gatling', color: '#7f95ff', casing: '#a3483a', trim: '#56629e', hp: 90, attack: 'guard', cooldown: 0.6, damage: 6,  range: 5,   speed: 14, intercept: 1.2 },
+    { id: 'mortar',  name: '布雷',   icon: 'mortar',  color: '#e9f53a', casing: '#6c7a35', trim: '#2f6650', hp: 90, attack: 'mine',  cooldown: 3.2, damage: 12, range: 6,   blast: 1.1, stock: 2 },
+    { id: 'saw',     name: '飞锯',   icon: 'saw',     color: '#22f0e0', casing: '#8c4570', trim: '#c2a9b8', hp: 90, attack: 'drone', cooldown: 0.6, damage: 6.5,  range: 6,   speed: 6, split: true },
+    { id: 'flame',   name: '火焰',   icon: 'flame',   color: '#ff7a2a', casing: '#45569a', trim: '#c4764a', hp: 90, attack: 'burn',  cooldown: 1.6, damage: 6.5,  range: 5.5, speed: 11, burn: { time: 3, dps: 5 } },
 
     // 路障：不用凑三个，落地就能挡。三个相连照样升级，变得更厚
     { id: 'barrier', name: '路障',   icon: 'barrier', color: '#ffa040', casing: '#b8794e', trim: '#3d3547', hp: 240, attack: 'wall', special: true, startLevel: 1, armor: 2 },
@@ -120,7 +132,7 @@ var CONFIG = {
     runner:   { name: '疾足幼体', desc: '跑得快，血少', color: '#ff8a3d', hp: 20, speed: 2.4, radius: 0.24, biteInterval: 0.5, biteDamage: 2, baseDamage: 1 },
     splitter: { name: '双生孢体', desc: '死后裂成 2 只疾足幼体', color: '#4fb4ff', hp: 60, speed: 0.95, radius: 0.38, biteInterval: 0.9, biteDamage: 3.5, baseDamage: 2, split: { kind: 'runner', count: 2 } },
     spitter:  { name: '蚀酸炮体', desc: '隔着几格打墙顶，边打边逼近', color: '#b6f03c', hp: 42, speed: 1.0, radius: 0.34, baseDamage: 2, shot: { range: 2.6, creep: 0.4, interval: 2.2, damage: 11, speed: 7 } },
-    brute:    { name: '壳甲巨兽', desc: '甲壳极厚，怕高等级方块', color: '#ff5a3c', hp: 150, speed: 0.65, radius: 0.47, armor: 4, biteInterval: 1.2, biteDamage: 14, baseDamage: 4 },
+    brute:    { name: '壳甲巨兽', desc: '甲壳极厚，怕高等级方块', color: '#ff5a3c', hp: 150, speed: 0.65, radius: 0.47, armor: 4, heavy: true, biteInterval: 1.2, biteDamage: 14, baseDamage: 4 },
     bomber:   { name: '投孢翼体', desc: '从最高处飞过，往下投孢子弹', color: '#ff4470', fly: true, rows: [6], hp: 55, speed: 0.95, radius: 0.36, blastDamage: 20, baseDamage: 2, shot: { range: 0, interval: 1.5, damage: 14, speed: 6 } },
   },
 

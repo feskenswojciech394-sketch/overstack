@@ -29,6 +29,8 @@ var Game = (() => {
       this.enemies = [];
       this.shots = [];
       this.foeShots = []; // 敌人吐的酸、投的弹
+      this.mines = [];    // 布在墙外的雷
+      this.drones = [];   // 放出去的飞锯
       this.newborn = [];  // 这一步分裂出来的，下一步才参战
       this.freezeLeft = 0;
       this.lastStandUsed = false;
@@ -44,8 +46,10 @@ var Game = (() => {
 
       this.stats = {
         placed: 0,
-        activated: 0,                      // 未激活的合成 1 级的次数
-        upgraded: 0,                       // 1 级以上继续升级的次数
+        activated: 0,                      // 未激活的合成次数
+        upgraded: 0,                       // 激活后继续升级的次数
+        intercepted: 0,                    // 拦下的敌弹
+        merges: {},                        // 每一档各合成了几次：{ 3: n, 4: n, 5: n }
         maxLevel: 0,
         lost: 0,                           // 被打掉的方块
         lastStandAt: null,                 // 最后防线在第几秒触发
@@ -107,7 +111,7 @@ var Game = (() => {
     _drop(col, { id, type }) {
       const level = this.typeById[type].startLevel || 0;
       const hp = this._maxHp(type, level);
-      this.board.drop(col, { id, type, level, hp, maxHp: hp, timer: 0 });
+      this.board.drop(col, { id, type, level, hp, maxHp: hp, shield: 0, timer: 0 });
       this.stats.placed++;
       this.events.push({ type: 'place', col });
     }
@@ -148,8 +152,11 @@ var Game = (() => {
       this.board.update(dt);
       if (this.freezeLeft > 0) this.freezeLeft = Math.max(0, this.freezeLeft - dt);
       else this._updateEnemies(dt);
+      this._updateBurning(dt);
       this._updateBlocks(dt);
       this._updateShots(dt);
+      this._updateMines(dt);
+      this._updateDrones(dt);
       this._updateFoeShots(dt);
       this.enemies = this.enemies.filter((e) => !e.dead).concat(this.newborn);
       this.newborn = [];
@@ -309,7 +316,7 @@ var Game = (() => {
         id: this.nextId++, kind, row, hp, maxHp: hp, x,
         y: c.fly ? row + 0.5 : c.radius,
         radius: c.radius,
-        timer: 0, fired: 0, biting: false, hurt: 0, seed: this.rng(),
+        timer: 0, fired: 0, biting: false, hurt: 0, burn: 0, seed: this.rng(),
       };
     }
 
@@ -406,8 +413,15 @@ var Game = (() => {
       const b = this.board.get(col, row);
       if (!b) return;
       const { armor = 0 } = this.typeById[b.type];
-      b.hp -= Math.max(amount * 0.25, amount - armor);
+      let harm = Math.max(amount * 0.25, amount - armor);
       b.hurt = 0.15;
+      if (b.shield > 0) { // 护盾先挨
+        const soaked = Math.min(b.shield, harm);
+        b.shield -= soaked;
+        harm -= soaked;
+        if (b.shield <= 0) this.events.push({ type: 'shieldBreak', col, row, block: b });
+      }
+      b.hp -= harm;
       if (b.hp > 0) return;
       this.board.remove(col, row);
       this.stats.lost++;
@@ -415,10 +429,11 @@ var Game = (() => {
       this.events.push({ type: 'blockBreak', col, row, block: b });
     }
 
-    _damageEnemy(e, amount) {
+    /** pierce：无视减伤。正在燃烧的敌人减伤也失效 */
+    _damageEnemy(e, amount, pierce = false) {
       if (e.dead) return;
       const { armor = 0, split } = this.cfg.enemies[e.kind];
-      e.hp -= Math.max(amount * 0.25, amount - armor);
+      e.hp -= pierce || e.burn > 0 ? amount : Math.max(amount * 0.25, amount - armor);
       e.hurt = 0.12;
       if (e.hp > 0) return;
       e.dead = true;
@@ -428,25 +443,25 @@ var Game = (() => {
 
     // ---------- 方块攻击 ----------
 
-    _nearest(x, y, range, airOnly) {
-      let best = null;
-      let bestD = range;
-      for (const e of this.enemies) {
-        if (e.dead || (airOnly && !this.cfg.enemies[e.kind].fly) || e.x > this.board.cols + 0.3) continue;
-        const d = Math.hypot(e.x - x, e.y - y);
-        if (d <= bestD) { best = e; bestD = d; }
-      }
-      return best;
+    /** 射程内能打的敌人，由近到远。where 是 'air'、'ground' 或不填 */
+    _inRange(x, y, range, where) {
+      return this.enemies
+        .filter((e) => !e.dead && e.x <= this.board.cols + 0.3 && (!where || (where === 'air') === !!this.cfg.enemies[e.kind].fly))
+        .map((e) => ({ e, d: Math.hypot(e.x - x, e.y - y) }))
+        .filter((o) => o.d <= range)
+        .sort((a, b) => a.d - b.d)
+        .map((o) => o.e);
     }
 
     _updateBlocks(dt) {
       this.board.forEach((b, col, row) => {
         if (b.hurt > 0) b.hurt -= dt;
         if (!b.level) return;
+        const t = this._statsOf(b);
+        if (t.intercept) this._intercept(b, t, col + 0.5, row + 0.5, dt);
         b.timer = Math.max(0, b.timer - dt);
         if (b.timer > 0) return;
-        const t = this._statsOf(b);
-        b.timer = this._act(t, col, row) ? t.cooldown : 0.1; // 没目标时隔一小会儿再找
+        b.timer = this._act(b, t, col, row) ? t.cooldown : 0.1; // 没目标时隔一小会儿再找
       });
     }
 
@@ -456,10 +471,14 @@ var Game = (() => {
       if (!this.levelStats[key]) {
         const t = this.typeById[b.type];
         const lv = this.cfg.levels[b.level];
+        const count = t.split ? b.level : 1;
         this.levelStats[key] = {
           ...t,
+          count, // 几道光束、几片飞锯；damage 是每一道的
           cooldown: t.cooldown / lv.speed,
-          damage: t.damage * lv.power,
+          intercept: t.intercept && t.intercept / lv.speed,
+          damage: (t.damage * lv.power) / count,
+          burn: t.burn && { time: t.burn.time, dps: t.burn.dps * lv.power },
           amount: t.amount * lv.power,
           range: t.attack === 'heal' ? t.range : t.range + lv.range, // 修复始终只管周围一圈
         };
@@ -468,49 +487,56 @@ var Game = (() => {
     }
 
     /** 执行一次攻击或修复；没有目标返回 false，不进入冷却 */
-    _act(t, col, row) {
+    _act(b, t, col, row) {
       const x = col + 0.5;
       const y = row + 0.5;
       if (t.attack === 'heal') {
         let healed = false;
         for (let c = col - t.range; c <= col + t.range; c++) {
           for (let r = row - t.range; r <= row + t.range; r++) {
-            const b = this.board.get(c, r);
-            if (!b || (c === col && r === row) || b.hp >= b.maxHp) continue;
-            b.hp = Math.min(b.maxHp, b.hp + t.amount);
+            const near = this.board.get(c, r);
+            if (!near || near === b || near.hp >= near.maxHp) continue;
+            near.hp = Math.min(near.maxHp, near.hp + t.amount);
             healed = true;
           }
         }
         if (healed) this.events.push({ type: 'heal', x, y, color: t.color, range: t.range });
         return healed;
       }
-      if (t.attack === 'wall') return false;
-      const target = this._nearest(x, y, t.range, t.attack === 'missile');
-      if (!target) return false;
+      if (t.attack === 'wall' || t.attack === 'drone') return false; // 飞锯自己会动，见 _updateDrones
+      if (t.attack === 'mine') return this._layMine(b, t, x, y);
+      const targets = this._inRange(x, y, t.range, t.attack === 'missile' ? 'air' : null);
+      if (!targets.length) return false;
       if (t.attack === 'laser') {
-        this._damageEnemy(target, t.damage);
-        this.events.push({ type: 'laser', x, y, tx: target.x, ty: target.y, color: t.color });
+        // 每道光束找一个目标，目标不够就一起打最近的
+        for (let i = 0; i < t.count; i++) {
+          const e = targets[i] || targets[0];
+          this._damageEnemy(e, t.damage);
+          this.events.push({ type: 'laser', x, y, tx: e.x, ty: e.y, color: t.color });
+        }
       } else if (t.attack === 'pulse') {
-        for (const e of this.enemies) if (Math.hypot(e.x - x, e.y - y) <= t.range) this._damageEnemy(e, t.damage);
+        for (const e of targets) this._damageEnemy(e, t.damage);
         this.events.push({ type: 'pulse', x, y, color: t.color, range: t.range });
       } else {
-        this.shots.push({ x, y, target, damage: t.damage, speed: t.speed, color: t.color, airOnly: t.attack === 'missile', dx: 0, dy: 1 });
-        this.events.push({ type: 'shoot' });
+        let target = targets[0];
+        if (t.attack === 'lance') target = targets.reduce((a, e) => (e.hp > a.hp ? e : a));
+        else if (t.attack === 'burn') target = targets.find((e) => !(e.burn > 0)) || target; // 先点没着火的
+        this.shots.push({ x, y, target, from: t, damage: t.damage, speed: t.speed, color: t.color, dx: 0, dy: 1 });
+        this.events.push({ type: 'shoot', heavy: t.attack === 'lance' });
       }
       return true;
     }
 
     _updateShots(dt) {
       for (const s of this.shots) {
-        if (s.target.dead) s.target = this._nearest(s.x, s.y, 6, s.airOnly);
+        if (s.target.dead) [s.target] = this._inRange(s.x, s.y, 6, s.from.attack === 'missile' ? 'air' : null);
         if (!s.target) { s.done = true; continue; }
         const dx = s.target.x - s.x;
         const dy = s.target.y - s.y;
         const d = Math.hypot(dx, dy);
         const step = s.speed * dt;
         if (d <= step + 0.15) {
-          this._damageEnemy(s.target, s.damage);
-          this.events.push({ type: 'hit', x: s.target.x, y: s.target.y, color: s.color });
+          this._strike(s.target, s);
           s.done = true;
         } else {
           s.dx = dx / d;
@@ -522,9 +548,126 @@ var Game = (() => {
       this.shots = this.shots.filter((s) => !s.done);
     }
 
+    /** 弹丸命中：伤害，加上这种武器自己的效果 */
+    _strike(e, { from, damage, color }) {
+      const { push, burn } = from;
+      if (burn) {
+        if (!(e.burn > 0)) e.burnTick = 0;
+        e.burnDps = Math.max(e.burn > 0 ? e.burnDps : 0, burn.dps);
+        e.burn = burn.time;
+      }
+      const { fly, heavy } = this.cfg.enemies[e.kind];
+      if (push && !fly && !heavy) {
+        e.x = Math.min(this.board.cols + 0.7, e.x + push);
+        e.biting = false;
+      }
+      this._damageEnemy(e, damage, from.attack === 'lance');
+      this.events.push({ type: 'hit', x: e.x, y: e.y, color, heavy: !!push });
+    }
+
+    _updateBurning(dt) {
+      for (const e of this.enemies) {
+        if (e.dead || !(e.burn > 0)) continue;
+        e.burnTick += dt;
+        if (e.burnTick >= 0.5) { // 半秒结算一次
+          e.burnTick -= 0.5;
+          this._damageEnemy(e, e.burnDps * 0.5);
+        }
+        e.burn -= dt;
+      }
+    }
+
+    /** 拦截射程内最近的一发敌弹，和平时的开火各算各的冷却 */
+    _intercept(b, t, x, y, dt) {
+      b.guard = Math.max(0, (b.guard || 0) - dt);
+      if (b.guard > 0) return;
+      const near = this.foeShots.filter((s) => !s.done && Math.hypot(s.x - x, s.y - y) <= t.range);
+      if (!near.length) return;
+      const shot = near.reduce((a, s) => (Math.hypot(s.x - x, s.y - y) < Math.hypot(a.x - x, a.y - y) ? s : a));
+      shot.done = true;
+      b.guard = t.intercept;
+      this.stats.intercepted++;
+      this.events.push({ type: 'intercept', x, y, tx: shot.x, ty: shot.y, color: t.color });
+    }
+
+    // ---------- 雷和飞锯 ----------
+
+    /** 有地面怪就扔到它脚下，没有就提前布在墙外 */
+    _layMine(b, t, x, y) {
+      if (this.mines.filter((m) => m.owner === b.id).length >= t.stock) return false;
+      let front = this.board.cols - 1;
+      while (front >= 0 && !this.board.isBlocked(front)) front--;
+      const [e] = this._inRange(x, y, t.range, 'ground');
+      const near = front + 1.4;
+      const far = Math.min(this.board.cols - 0.2, x + t.range);
+      if (!e && far < near) return false; // 离墙外太远，够不着
+      const tx = e ? e.x : near + this.rng() * (far - near);
+      this.mines.push({ owner: b.id, x0: x, y0: y, x: tx, age: 0, flight: 0.55, damage: t.damage, blast: t.blast, color: t.color });
+      this.events.push({ type: 'shoot' });
+      return true;
+    }
+
+    _updateMines(dt) {
+      for (const m of this.mines) {
+        m.age += dt;
+        if (m.age < m.flight) continue;
+        const near = (reach) => this.enemies.filter((e) => !e.dead && !this.cfg.enemies[e.kind].fly && Math.abs(e.x - m.x) <= reach + e.radius);
+        // 被踩到，或者有方块砸下来压住，就炸
+        if (!near(0.15).length && !this.board.isBlocked(Math.floor(m.x))) continue;
+        m.done = true;
+        for (const e of near(m.blast)) this._damageEnemy(e, m.damage);
+        this.events.push({ type: 'mineBlast', x: m.x, y: 0.25, range: m.blast, color: m.color });
+      }
+      this.mines = this.mines.filter((m) => !m.done);
+    }
+
+    _updateDrones(dt) {
+      const homes = new Map();
+      const add = (b, x, y) => {
+        if (b.level && this.typeById[b.type].attack === 'drone') homes.set(b.id, { x, y, t: this._statsOf(b) });
+      };
+      this.board.forEach((b, col, row) => add(b, col + 0.5, row + 0.5));
+      for (const f of this.board.falling) add(f.block, f.col + 0.5, f.y + 0.5);
+      if (!homes.size && !this.drones.length) return;
+
+      this.drones = this.drones.filter((d) => homes.has(d.owner) && d.slot < homes.get(d.owner).t.count);
+      for (const [owner, { x, y, t }] of homes) {
+        for (let slot = 0; slot < t.count; slot++) {
+          if (!this.drones.some((d) => d.owner === owner && d.slot === slot)) this.drones.push({ owner, slot, x, y, timer: 0, target: null, color: t.color });
+        }
+      }
+      for (const d of this.drones) {
+        const { x, y, t } = homes.get(d.owner);
+        d.timer = Math.max(0, d.timer - dt);
+        const far = (e) => Math.hypot(e.x - x, e.y - y) > t.range + 0.5;
+        if (d.target && (d.target.dead || far(d.target))) d.target = null;
+        if (!d.target) {
+          // 各追各的，没有空闲目标才扎堆
+          const list = this._inRange(x, y, t.range);
+          const taken = new Set(this.drones.filter((o) => o !== d).map((o) => o.target));
+          d.target = list.find((e) => !taken.has(e)) || list[0] || null;
+        }
+        // 没目标就回来绕着方块转
+        const a = this.time * 1.6 + d.slot * 2.1;
+        const [gx, gy] = d.target ? [d.target.x, d.target.y] : [x + Math.cos(a) * 0.62, y + Math.sin(a) * 0.62];
+        const dist = Math.hypot(gx - d.x, gy - d.y);
+        const step = Math.min(dist, t.speed * dt);
+        if (dist > 1e-3) {
+          d.x += ((gx - d.x) / dist) * step;
+          d.y += ((gy - d.y) / dist) * step;
+        }
+        if (d.target && dist < 0.35 && d.timer <= 0) {
+          d.timer = t.cooldown;
+          this._damageEnemy(d.target, t.damage);
+          this.events.push({ type: 'cut', x: d.target.x, y: d.target.y, color: t.color });
+        }
+      }
+    }
+
     /** 敌人的弹：飞到瞄准的位置，打中那一列当时最靠近的方块 */
     _updateFoeShots(dt) {
       for (const s of this.foeShots) {
+        if (s.done) continue; // 已被拦下
         const d = Math.hypot(s.tx - s.x, s.ty - s.y);
         const step = s.speed * dt;
         if (d > step) {
@@ -547,7 +690,10 @@ var Game = (() => {
         e.block.maxHp = this._maxHp(e.block.type, e.level);
         e.block.hp = e.block.maxHp;
         e.block.timer = 0;
-        this.stats[e.level === 1 ? 'activated' : 'upgraded']++;
+        // 四合一送护盾；参与合成的方块身上原有的护盾取最厚的留下
+        e.block.shield = Math.max(Math.round(e.block.maxHp * (e.tier.shield || 0)), ...[e.block, ...e.eaten].map((b) => b.shield || 0));
+        this.stats[e.from ? 'upgraded' : 'activated']++;
+        this.stats.merges[e.tier.count] = (this.stats.merges[e.tier.count] || 0) + 1;
         this.stats.maxLevel = Math.max(this.stats.maxLevel, e.level);
         this.stats.maxChain = Math.max(this.stats.maxChain, e.chain);
         this.events.push({ ...e, color: this.typeById[e.block.type].color });

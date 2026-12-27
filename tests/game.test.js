@@ -278,7 +278,7 @@ test('升级回满血，每级的总输出都高于三个低一级的方块', ()
   assert.equal(c.level, 2);
   assert.equal(c.hp, g._maxHp('laser', 2));
   assert.deepEqual([g.stats.activated, g.stats.upgraded, g.stats.maxLevel], [0, 1, 2]);
-  const dps = (level) => { const s = g._statsOf({ type: 'laser', level }); return s.damage / s.cooldown; };
+  const dps = (level) => { const s = g._statsOf({ type: 'laser', level }); return (s.damage * s.count) / s.cooldown; };
   for (let level = 2; level <= 5; level++) assert.ok(dps(level) > dps(level - 1) * 3, `${level} 级`);
 });
 
@@ -392,4 +392,121 @@ test('最后防线：基地跌到一半时推回敌人、削血、补满队列�
   g.freezeLeft = 0;
   step(g, 0.1);
   assert.equal(g.freezeLeft, 0, '不会再触发');
+});
+
+// ---------- 四合一、五合一 ----------
+
+test('五合一直接出 2 级，四合一带一层等于新血量的护盾', () => {
+  const g = make();
+  for (const col of [0, 1, 3, 4]) put(g, col, 'laser');
+  g.queue[0].type = 'laser';
+  g.place(g.queue[0].id, 2);
+  step(g, 1);
+  const two = g.board.get(2, 0);
+  assert.deepEqual([two.level, two.hp, two.shield], [2, g._maxHp('laser', 2), 0]);
+
+  for (const col of [7, 8, 10]) put(g, col, 'repair');
+  g.queue[0].type = 'repair';
+  g.place(g.queue[0].id, 9);
+  step(g, 1);
+  const one = g.board.get(9, 0);
+  assert.deepEqual([one.level, one.shield], [1, g._maxHp('repair', 1)]);
+  assert.deepEqual(g.stats.merges, { 4: 1, 5: 1 });
+  assert.equal(g.stats.activated, 2);
+});
+
+test('护盾先挨打，破了才掉血；带护盾的方块被吃掉，护盾转给合成出来的', () => {
+  const g = make();
+  const b = put(g, 5, 'laser', 1);
+  b.shield = 20;
+  g._damageBlock(5, 0, 15);
+  assert.deepEqual([b.shield, b.hp], [5, b.maxHp]);
+  g._damageBlock(5, 0, 15);
+  assert.deepEqual([b.shield, b.hp], [0, b.maxHp - 10]);
+  assert.ok(g.events.some((e) => e.type === 'shieldBreak'));
+
+  b.shield = 30;
+  put(g, 6, 'laser', 1);
+  g.move(put(g, 10, 'laser', 1).id, 7);
+  step(g, 1);
+  assert.deepEqual([g.board.get(7, 0).level, g.board.get(7, 0).shield], [2, 30]);
+});
+
+// ---------- 每种武器的专长 ----------
+
+test('激光几级就几道光束，总伤害不变', () => {
+  const g = make();
+  put(g, 5, 'laser', 3);
+  const foes = [8, 8.5, 9, 9.5].map((x) => enemy(g, 'brute', x));
+  g.update(1 / 60);
+  assert.equal(g.events.filter((e) => e.type === 'laser').length, 3);
+  assert.equal(foes.filter((e) => e.hp < e.maxHp).length, 3, '各打各的');
+});
+
+test('鱼叉挑血最多的打，无视减伤；普通地面怪会被顶退，巨兽顶不动', () => {
+  const g = make();
+  put(g, 5, 'harpoon', 1);
+  const small = enemy(g, 'runner', 7.5);
+  const big = enemy(g, 'brute', 9);
+  for (let i = 0; i < 60 && big.hp === big.maxHp; i++) g.update(1 / 60);
+  assert.equal(big.maxHp - big.hp, g._statsOf({ type: 'harpoon', level: 1 }).damage);
+  const from = { push: 0.5 };
+  for (const [e, moved] of [[small, 0.5], [big, 0]]) {
+    const { x } = e;
+    g._strike(e, { from, damage: 0, color: '#fff' });
+    assert.ok(Math.abs(e.x - x - moved) < 1e-9);
+  }
+});
+
+test('机枪平时打怪，敌弹飞来时拦下', () => {
+  const g = make();
+  const guard = put(g, 5, 'gatling', 1);
+  const foe = enemy(g, 'ground', 8);
+  step(g, 1);
+  assert.ok(foe.hp < foe.maxHp);
+  g.foeShots.push({ x: 8, y: 1, tx: 6, ty: 0.5, col: 5, row: 0, kind: 'spitter', damage: 11, speed: 7 });
+  const hp = guard.hp;
+  step(g, 0.1);
+  assert.equal(g.foeShots.length, 0);
+  assert.equal(g.stats.intercepted, 1);
+  assert.equal(guard.hp, hp);
+});
+
+test('榴弹提前在墙外布雷，有上限；地面怪踩到才炸，飞行的不触发', () => {
+  const g = make();
+  put(g, 5, 'mortar', 1);
+  step(g, 20);
+  const { stock } = CONFIG.blocks.find((t) => t.id === 'mortar');
+  assert.equal(g.mines.length, stock);
+  assert.ok(g.mines.every((m) => m.x > 6));
+  enemy(g, 'jelly', 12, { row: 3 });
+  step(g, 2);
+  assert.equal(g.mines.length, stock);
+  const foe = enemy(g, 'ground', 13);
+  for (let i = 0; i < 600 && foe.hp === foe.maxHp; i++) g.update(1 / 60);
+  assert.ok(foe.hp < foe.maxHp);
+});
+
+test('飞锯：几级几片，追着敌人切；方块没了飞锯也没了', () => {
+  const g = make();
+  put(g, 5, 'saw', 2);
+  g.update(1 / 60);
+  assert.equal(g.drones.length, 2);
+  const foe = enemy(g, 'jelly', 9, { row: 3 });
+  step(g, 1.5);
+  assert.ok(foe.dead || foe.hp < foe.maxHp);
+  g.board.remove(5, 0);
+  g.update(1 / 60);
+  assert.equal(g.drones.length, 0);
+});
+
+test('火焰：点着后持续掉血，燃烧期间减伤失效', () => {
+  const g = make();
+  const foe = enemy(g, 'brute', 9);
+  g._strike(foe, { from: { burn: { time: 3, dps: 6 } }, damage: 1, color: '#fff' });
+  const hp = foe.hp;
+  g._damageEnemy(foe, 10);
+  assert.equal(foe.hp, hp - 10, '10 点伤害没有被减');
+  step(g, 1.1);
+  assert.equal(foe.hp, hp - 10 - 6);
 });

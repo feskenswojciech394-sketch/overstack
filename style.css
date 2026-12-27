@@ -227,8 +227,8 @@ h1 svg { width: 100%; height: auto; overflow: visible; }
 #story-skip { position: absolute; right: calc(max(12px, var(--r)) + 4px); top: max(10px, var(--t)); }
 
 /* 操作要领 */
-#brief .card { width: min(720px, 100%); }
-#brief-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+#brief .card { width: min(860px, 100%); }
+#brief-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 #brief-list .pic { height: 92px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 2px; background: #060e11; border: 1px solid var(--hair); overflow: hidden; }
 #brief-list .pic canvas { flex: none; width: 32px; height: 32px; }
 #brief-list .pic .big { width: 48px; height: 48px; }

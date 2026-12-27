@@ -30,10 +30,13 @@ const cases = [
   ['什么都不放', base, null],
   ['4 种 慢手(2.5s)', base, { delay: 2.5 }],
   ['4 种 普通(1.2s)', base, normal],
+  ['4 种 憋四连', base, { ...normal, combo: 4 }],
+  ['4 种 憋五连', base, { ...normal, combo: 5 }],
   ['4 种 关救场', { ...base, rescue: false }, normal],
   ['4 种 + 抽牌', { ...base, bag: true }, normal],
   ['4 种 + 砸怪', { ...base, smash: true }, normal],
   ['10 种 普通', { ...base, typeCount: 10 }, normal],
+  ['10 种 憋四连', { ...base, typeCount: 10 }, { ...normal, combo: 4 }],
   ['10 种 关救场', { ...base, typeCount: 10, rescue: false }, normal],
 ];
 const avg = (a) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : '-');
@@ -54,6 +57,7 @@ function report([name, settings, bot]) {
     `败在第 ${[1, 2, 3, 4, 5].map((w) => lost.filter((g) => g.wave + 1 === w).length).join('/')} 波`,
     `放 ${avg(gs.map((g) => g.stats.placed))} 损 ${avg(gs.map((g) => g.stats.lost))}`,
     `激活 ${avg(gs.map((g) => g.stats.activated))} 升级 ${avg(gs.map((g) => g.stats.upgraded))} 最高级 ${avg(gs.map((g) => g.stats.maxLevel))}`,
+    `四/五合一 ${[4, 5].map((k) => avg(gs.map((g) => g.stats.merges[k] || 0))).join('/')}`,
     `连锁 ${avg(gs.map((g) => g.stats.maxChain))}`,
     `最久等 ${avg(gs.map((g) => g.stats.drought.count))}`,
   ].join('  ');
