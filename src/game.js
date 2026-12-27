@@ -14,7 +14,7 @@ var Game = (() => {
       this.cfg = config;
       this.settings = { ...config.defaults, ...settings };
       this.rng = rng;
-      this.types = config.blocks.slice(0, this.settings.typeCount);
+      this.types = config.blocks.filter((t) => !t.special).slice(0, this.settings.typeCount);
       this.typeById = Object.fromEntries(config.blocks.map((t) => [t.id, t]));
       this.board = new BoardClass({ ...config.grid, ...config.fall, onEvent: (e) => this._onBoardEvent(e) });
 
@@ -33,6 +33,8 @@ var Game = (() => {
       this.freezeLeft = 0;
       this.lastStandUsed = false;
       this.cooldowns = { move: 0, freeze: 0 };
+      this.barriers = config.skills.barrier.initial; // 手上攒着的路障
+      this.barrierTimer = config.skills.barrier.cooldown;
       this.events = [];
 
       this.queue = [];
@@ -61,13 +63,15 @@ var Game = (() => {
     get queueFull() { return this.queue.length >= this.cfg.queue.capacity; }
 
     activeCount() {
-      return this._blocks().filter((b) => b.level > 0).length;
+      return this._blocks().filter((b) => b.level > 0 && !this.typeById[b.type].special).length;
     }
 
     /** 场上有没有能打伤敌人的方块 */
     hasAttackers() {
-      return this._blocks().some((b) => b.level > 0 && this.typeById[b.type].attack !== 'heal');
+      return this._blocks().some((b) => b.level > 0 && this._isAttack(b.type));
     }
+
+    _isAttack(type) { return !['heal', 'wall'].includes(this.typeById[type].attack); }
 
     _blocks() {
       return [...this.board.stacks.flat(), ...this.board.falling.map((f) => f.block)];
@@ -82,19 +86,30 @@ var Game = (() => {
 
     // ---------- 玩家操作（成功返回 true） ----------
 
-    /** source 是队列里方块的 id，或 'stash' */
+    /** source 是队列里方块的 id，或 'stash'、'barrier' */
     place(source, col) {
       if (this.over || !this.board.canDrop(col)) return false;
+      if (source === 'barrier') {
+        if (!this.barriers) return false;
+        this.barriers--;
+        this._drop(col, { id: this.nextId++, type: 'barrier' });
+        return true;
+      }
       const fromStash = source === 'stash';
       const item = fromStash ? this.stashed : this.queue.find((q) => q.id === source);
       if (!item) return false;
       if (fromStash) this.stashed = null;
       else this.queue.splice(this.queue.indexOf(item), 1);
-      const hp = this._maxHp(item.type, 0);
-      this.board.drop(col, { id: item.id, type: item.type, level: 0, hp, maxHp: hp, timer: 0 });
+      this._drop(col, item);
+      return true;
+    }
+
+    _drop(col, { id, type }) {
+      const level = this.typeById[type].startLevel || 0;
+      const hp = this._maxHp(type, level);
+      this.board.drop(col, { id, type, level, hp, maxHp: hp, timer: 0 });
       this.stats.placed++;
       this.events.push({ type: 'place', col });
-      return true;
     }
 
     stash(queueId) {
@@ -129,6 +144,7 @@ var Game = (() => {
       this.phaseTime += dt;
       for (const k in this.cooldowns) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
       this._updateQueue(dt);
+      this._updateBarriers(dt);
       this.board.update(dt);
       if (this.freezeLeft > 0) this.freezeLeft = Math.max(0, this.freezeLeft - dt);
       else this._updateEnemies(dt);
@@ -160,11 +176,20 @@ var Game = (() => {
       this.dealTimer += this._dealInterval();
     }
 
+    _updateBarriers(dt) {
+      const { cooldown, max } = this.cfg.skills.barrier;
+      if (this.barriers >= max) return;
+      this.barrierTimer -= dt;
+      if (this.barrierTimer > 0) return;
+      this.barriers++;
+      this.barrierTimer = cooldown;
+    }
+
     /** 保底：等得最久的「想凑的种类」如果等够了，下一块就发它 */
     _pityType() {
       if (!this.settings.rescue) return null;
       const { pityWait, pityWaitNoAttack } = this.cfg.rescue;
-      const isAttack = (id) => this.typeById[id].attack !== 'heal';
+      const isAttack = (id) => this._isAttack(id);
       const desperate = this.phase !== 'prep' && !this.hasAttackers();
       const due = this.wantedTypes().filter((id) => (this.waiting[id] || 0) >= (desperate && isAttack(id) ? pityWaitNoAttack : pityWait));
       due.sort((a, b) => (desperate ? isAttack(b) - isAttack(a) : 0) || this.waiting[b] - this.waiting[a]);
@@ -380,7 +405,8 @@ var Game = (() => {
     _damageBlock(col, row, amount) {
       const b = this.board.get(col, row);
       if (!b) return;
-      b.hp -= amount;
+      const { armor = 0 } = this.typeById[b.type];
+      b.hp -= Math.max(amount * 0.25, amount - armor);
       b.hurt = 0.15;
       if (b.hp > 0) return;
       this.board.remove(col, row);
@@ -458,6 +484,7 @@ var Game = (() => {
         if (healed) this.events.push({ type: 'heal', x, y, color: t.color, range: t.range });
         return healed;
       }
+      if (t.attack === 'wall') return false;
       const target = this._nearest(x, y, t.range, t.attack === 'missile');
       if (!target) return false;
       if (t.attack === 'laser') {

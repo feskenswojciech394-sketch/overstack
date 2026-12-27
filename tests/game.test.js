@@ -31,7 +31,7 @@ function enemy(g, kind, x, extra = {}) {
 }
 
 test('设置默认：三个玩法开关全关，救场机制开，4 种方块', () => {
-  assert.deepEqual(make().settings, { bag: false, smash: false, stash: false, rescue: true, typeCount: 4 });
+  assert.deepEqual(make().settings, { music: true, bag: false, smash: false, stash: false, rescue: true, typeCount: 4 });
 });
 
 test('抽牌：每 4 块四种各一', () => {
@@ -80,7 +80,7 @@ test('暂存格：关闭时不可用；打开后存一块、取一块', () => {
 test('挪动：移到另一列顶部，原列塌落，进入冷却', () => {
   const g = make();
   const a = put(g, 2, 'laser', 1);
-  const b = put(g, 2, 'shield');
+  const b = put(g, 2, 'repair');
   assert.equal(g.move(a.id, 2), false, '不能移到同一列');
   assert.ok(g.move(a.id, 6));
   step(g, 1);
@@ -125,7 +125,7 @@ test('地面怪：停下啃，啃穿后继续前进', () => {
 
 test('地面怪啃掉底部的方块可以触发合成', () => {
   const g = make({ rescue: false });
-  put(g, 5, 'shield'); put(g, 5, 'laser');
+  put(g, 5, 'repair'); put(g, 5, 'laser');
   put(g, 3, 'laser'); put(g, 4, 'laser');
   g.board.get(5, 0).hp = 1;
   enemy(g, 'ground', 6.5, { hp: 9999 });
@@ -164,9 +164,9 @@ test('导弹只打空中；激光打地面', () => {
   assert.ok(ground.dead || ground.hp < ground.maxHp);
 });
 
-test('肉盾激活后修复周围方块，不治自己；灰块什么都不做', () => {
+test('维修块激活后修复周围方块，不治自己；灰块什么都不做', () => {
   const g = make();
-  const healer = put(g, 5, 'shield', 1);
+  const healer = put(g, 5, 'repair', 1);
   const near = put(g, 6, 'laser');
   const far = put(g, 8, 'laser');
   for (const b of [healer, near, far]) b.hp = 10;
@@ -190,14 +190,14 @@ test('砸怪：开关决定落块是否伤敌', () => {
 test('「最久没等到」：只在差一块能合成且手里没有时计数', () => {
   const g = make({ rescue: false });
   g.queue = [];
-  g._trackDrought('shield');
+  g._trackDrought('repair');
   assert.equal(g.stats.drought.count, 0, '没有想凑的种类');
   put(g, 3, 'laser'); put(g, 4, 'laser');
   assert.deepEqual(g.wantedTypes(), ['laser']);
-  for (let i = 0; i < 3; i++) g._trackDrought('shield');
+  for (let i = 0; i < 3; i++) g._trackDrought('repair');
   assert.deepEqual(g.stats.drought, { count: 3, type: 'laser' });
   g._trackDrought('laser');
-  g._trackDrought('shield');
+  g._trackDrought('repair');
   assert.equal(g.stats.drought.count, 3, '等到后重新计');
   g.queue = [{ id: 1, type: 'laser' }];
   assert.deepEqual(g.wantedTypes(), [], '手里有就不算');
@@ -225,10 +225,39 @@ test('机器人完整打 30 局：都能结束，有输有赢，记录齐全', (
   assert.ok(wins >= 10 && wins < 30, `胜 ${wins}/30`);
 });
 
-test('四种方块里只有肉盾是高血量', () => {
-  const [normal, tank] = [CONFIG.blocks.slice(0, 4).filter((t) => t.id !== 'shield'), CONFIG.blocks.find((t) => t.id === 'shield')];
-  assert.equal(normal.length, 3);
-  for (const t of normal) assert.ok(tank.hp >= t.hp * 3);
+test('路障：自己攒，不进随机队列，投下就是 1 级', () => {
+  const { initial, max, cooldown } = CONFIG.skills.barrier;
+  const g = make({ typeCount: 10 });
+  assert.ok(Array.from({ length: 300 }, () => g._nextType()).every((t) => t !== 'barrier'));
+  assert.equal(g.barriers, initial);
+  for (let i = 0; i < initial; i++) assert.ok(g.place('barrier', 4 + i * 2));
+  assert.equal(g.place('barrier', 9), false, '用完了');
+  step(g, 1);
+  assert.equal(g.board.get(4, 0).level, 1);
+  step(g, cooldown);
+  assert.equal(g.barriers, 1);
+  g.phaseTime = 0;
+  step(g, cooldown * max);
+  assert.equal(g.barriers, max, '攒满为止');
+});
+
+test('路障扛得住：同一群怪啃，撑的时间是普通灰块的五倍以上；三块相连会升级', () => {
+  const survive = (type, level) => {
+    const g = make({ rescue: false });
+    const b = put(g, 6, type, level);
+    for (let i = 0; i < 6; i++) enemy(g, 'ground', 8);
+    let t = 0;
+    while (g.board.find(b.id) && t < 120) { step(g, 0.1); t += 0.1; }
+    return t;
+  };
+  assert.ok(survive('barrier', 1) > survive('laser', 0) * 5);
+  const g = make();
+  put(g, 5, 'barrier', 1); put(g, 6, 'barrier', 1);
+  g.place('barrier', 7);
+  step(g, 1);
+  assert.equal(g.board.get(7, 0).level, 2);
+  assert.equal(g.activeCount(), 0, '路障不算进激活数');
+  assert.equal(g.hasAttackers(), false);
 });
 
 test('水母撞一次约扣普通灰块三分之一的血', () => {
@@ -256,7 +285,7 @@ test('升级回满血，每级的总输出都高于三个低一级的方块', ()
 test('没有排队：走到墙前的怪一起啃，越多啃得越快', () => {
   const lossWith = (n) => {
     const g = make();
-    const wall = put(g, 5, 'shield', 3);
+    const wall = put(g, 5, 'repair', 3);
     for (let i = 0; i < n; i++) enemy(g, 'ground', 7);
     step(g, 6);
     assert.equal(g.enemies.filter((e) => e.biting).length, n);
@@ -266,14 +295,14 @@ test('没有排队：走到墙前的怪一起啃，越多啃得越快', () => {
   assert.ok(lossWith(10) > lossWith(3) * 2.5);
 });
 
-test('疾行虫比啃墙兽快一倍以上', () => {
+test('疾足幼体比裂颚体快一倍以上', () => {
   const g = make();
   const [a, b] = [enemy(g, 'ground', 12), enemy(g, 'runner', 12)];
   step(g, 2);
   assert.ok(12 - b.x > (12 - a.x) * 2);
 });
 
-test('分裂怪死后变成 2 只疾行虫，且不吃到同一次伤害', () => {
+test('双生孢体死后变成 2 只疾足幼体，且不吃到同一次伤害', () => {
   const g = make();
   const e = enemy(g, 'splitter', 8);
   g._damageEnemy(e, 9999);
@@ -281,7 +310,7 @@ test('分裂怪死后变成 2 只疾行虫，且不吃到同一次伤害', () =>
   assert.deepEqual(g.enemies.map((x) => [x.kind, x.hp === x.maxHp]), [['runner', true], ['runner', true]]);
 });
 
-test('喷酸怪隔着几格停下，打墙顶那一块', () => {
+test('蚀酸炮体隔着几格停下，打墙顶那一块', () => {
   const g = make();
   const low = put(g, 5, 'laser');
   const top = put(g, 5, 'pulse');
@@ -305,7 +334,7 @@ test('重甲减伤：弱攻击只剩四分之一，强攻击影响很小', () =>
   assert.equal(e.maxHp - e.hp, 1 + 40 - armor);
 });
 
-test('投弹蝠从最高处飞过，炸下面的列顶；导弹能打它', () => {
+test('投孢翼体从最高处飞过，炸下面的列顶；导弹能打它', () => {
   const g = make();
   const blocks = [3, 4, 5, 6, 7].map((c) => put(g, c, 'pulse'));
   const e = enemy(g, 'bomber', 8.5);
@@ -327,12 +356,12 @@ test('每波预告没见过的敌人，全部种类都会出场', () => {
 test('保底：差一块能合成的种类最多白等 3 块，没有输出时只等 1 块', () => {
   for (const [phase, wait] of [['prep', CONFIG.rescue.pityWait], ['wave', CONFIG.rescue.pityWaitNoAttack]]) {
     const g = make();
-    g.rng = () => 0.99; // 纯随机的话永远是肉盾
+    g.rng = () => 0.99; // 纯随机的话永远是维修
     g.phase = phase;
     g.queue = [];
     put(g, 3, 'laser'); put(g, 4, 'laser');
     const dealt = Array.from({ length: wait + 1 }, () => { g._deal(); return g.queue.at(-1).type; });
-    assert.deepEqual(dealt, [...Array(wait).fill('shield'), 'laser']);
+    assert.deepEqual(dealt, [...Array(wait).fill('repair'), 'laser']);
   }
 });
 

@@ -10,6 +10,7 @@ module.exports = class Bot {
     if (this.timer > 0) return;
     this.timer = this.delay;
     if (g.enemies.length > 7) g.freeze();
+    if (g.barriers && this.wall()) return;
     let best = null;
     for (const item of g.queue) {
       for (let col = 1; col <= this.frontCol; col++) {
@@ -18,6 +19,17 @@ module.exports = class Bot {
       }
     }
     if (best) g.place(best.id, best.col);
+  }
+
+  /** 最前面没有结实的路障时，在墙前补一块 */
+  wall() {
+    const { board, barriers, cfg } = this.game;
+    let front = board.cols - 1;
+    while (front >= 0 && !board.isBlocked(front)) front--;
+    if (front < 4 && barriers < cfg.skills.barrier.max) return false; // 墙还没成形，先攒着
+    const lead = board.get(front, 0);
+    if (lead && lead.type === 'barrier' && lead.hp > lead.maxHp * 0.4) return false;
+    return this.game.place('barrier', Math.min(front + 1, this.frontCol + 2));
   }
 
   score(type, col) {

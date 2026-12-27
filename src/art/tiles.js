@@ -1,6 +1,7 @@
 /*
  * 方块贴图。只负责画，不碰游戏状态。
- * 识别靠三层：外壳轮廓、大面积专属颜色、占块面约六成的图形标识。
+ * 每块是一个金属外壳，正中嵌一个立体几何核心。种类看核心的形状和外壳纹理；
+ * 0 级整块灰、核心熄灭，激活后核心发光，等级越高核心越大。路障是镂空钢架，不发光。
  * 坐标单位都是格，方块中心是原点，光从左上来。
  */
 var Tiles = (() => {
@@ -35,21 +36,16 @@ var Tiles = (() => {
     return c;
   }
 
-  // ---------- 多边形 ----------
+  // ---------- 形状 ----------
 
-  function ngon(n, r, { x = 0, y = 0, start = -Math.PI / 2, inner = 0 } = {}) {
-    const steps = inner ? n * 2 : n;
-    return Array.from({ length: steps }, (_, i) => {
-      const a = start + (i / steps) * TAU;
-      const rr = inner && i % 2 ? r * inner : r;
-      return [x + Math.cos(a) * rr, y + Math.sin(a) * rr];
-    });
-  }
   const box = (x0, y0, x1, y1, c = 0) => (c
     ? [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]
     : [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
-  const flipX = (pts) => pts.map(([x, y]) => [-x, y]).reverse();
-  const turn = (pts, a) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]);
+  const arc = (x, y, r, a0 = 0, a1 = TAU, n = 40, ry = r) => Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return [x + Math.cos(a) * r, y + Math.sin(a) * ry];
+  });
+  const disc = (x, y, r, n = 40) => arc(x, y, r, 0, TAU * (1 - 1 / n), n - 1);
   const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
 
   /** 每条边的外法线（点按画布顺时针排列） */
@@ -70,12 +66,10 @@ var Tiles = (() => {
     });
   }
 
-  function trace(ctx, ...polys) {
+  function trace(ctx, pts) {
     ctx.beginPath();
-    for (const pts of polys) {
-      pts.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
-      ctx.closePath();
-    }
+    pts.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
+    ctx.closePath();
   }
   function fill(ctx, pts, style) {
     ctx.fillStyle = style;
@@ -88,11 +82,11 @@ var Tiles = (() => {
     trace(ctx, pts);
     ctx.stroke();
   }
-  function lines(ctx, segs, style, width) {
+  function polyline(ctx, pts, style, width) {
     ctx.strokeStyle = style;
     ctx.lineWidth = width;
     ctx.beginPath();
-    for (const s of segs) s.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
+    pts.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y));
     ctx.stroke();
   }
 
@@ -109,22 +103,13 @@ var Tiles = (() => {
     return g;
   }
 
-  /** 抛光金属：亮带、暗带、底部反光，避免看起来像塑料 */
-  function metal(ctx, pts, c) {
-    const xs = pts.map((p) => p[0]);
-    const ys = pts.map((p) => p[1]);
-    const g = ctx.createLinearGradient(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-    for (const [at, d] of [[0, 0.5], [0.28, 0.1], [0.46, -0.3], [0.5, 0.25], [0.72, -0.25], [1, -0.6]]) g.addColorStop(at, lit(c, d));
-    return g;
-  }
-
-  /** 带斜面的凸起板；sunk 为真时变成凹槽。返回内缘 */
-  function plate(ctx, pts, w, color, { edge = color, k = 0.35, power = 0.95, sunk = false, face } = {}) {
+  /** 带斜面的凸起板，返回内缘 */
+  function plate(ctx, pts, w, color, { edge = color, k = 0.35, power = 0.95, face } = {}) {
     const inner = inset(pts, w);
     ctx.lineJoin = 'round';
     normals(pts).forEach((n, i) => {
       const j = (i + 1) % pts.length;
-      const d = (n[0] * LIGHT[0] + n[1] * LIGHT[1]) * (sunk ? -1 : 1);
+      const d = n[0] * LIGHT[0] + n[1] * LIGHT[1];
       const c = lit(edge, d * power);
       trace(ctx, [pts[i], pts[j], inner[j], inner[i]]);
       ctx.fillStyle = ctx.strokeStyle = c;
@@ -136,335 +121,279 @@ var Tiles = (() => {
     return inner;
   }
 
-  function rivet(ctx, x, y, r, c) {
-    ctx.fillStyle = alpha(INK, 0.75);
-    ctx.beginPath(); ctx.arc(x + r * 0.2, y + r * 0.25, r * 1.35, 0, TAU); ctx.fill();
-    ctx.fillStyle = lit(c, -0.35);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-    ctx.fillStyle = lit(c, 0.6);
-    ctx.beginPath(); ctx.arc(x - r * 0.2, y - r * 0.25, r * 0.6, 0, TAU); ctx.fill();
+  // ---------- 几何核心 ----------
+
+  const ngon = (n, r, start = -Math.PI / 2, inner = 0) => Array.from({ length: inner ? n * 2 : n }, (_, i) => {
+    const a = start + (i / (inner ? n * 2 : n)) * TAU;
+    const k = inner && i % 2 ? r * inner : r;
+    return [Math.cos(a) * k, Math.sin(a) * k];
+  });
+  const cross = (r) => { const a = r * 0.36; return [[-a, -r], [a, -r], [a, -a], [r, -a], [r, a], [a, a], [a, r], [-a, r], [-a, a], [-r, a], [-r, -a], [-a, -a]]; };
+  const middle = (pts) => [0, 1].map((k) => pts.reduce((n, p) => n + p[k], 0) / pts.length);
+
+  /*
+   * 核心都是立体的：切面宝石、球、圆环。r = 1 时的轮廓，twist 让台面错开半格，切出三角形的面。
+   * case 是外壳的纹理和配件，每种不同但都压得很暗，不和核心抢。
+   */
+  const CORES = {
+    laser: { pts: [[0, -1.12], [1.12, 0.84], [-1.12, 0.84]], table: 0.4, at: 0.05, skin: 'brushed', fit: 'tabs' },
+    pulse: { ball: true, skin: 'turned', fit: 'quarters' },
+    missile: { pts: [[0, -1.2], [1.02, 0], [0, 1.2], [-1.02, 0]], table: 0.5, twist: true, skin: 'weave', fit: 'gussets' },
+    repair: { pts: cross(1.06), table: 0.5, skin: 'knurl', fit: 'studs' },
+    nail: { pts: ngon(6, 1.05, 0), table: 0.55, twist: true, skin: 'brushed', fit: 'studs' },
+    harpoon: { pts: ngon(5, 1.1), at: 0.02, table: 0.5, twist: true, skin: 'weave', fit: 'tabs' },
+    gatling: { pts: [[-0.88, -0.88], [0.88, -0.88], [0.88, 0.88], [-0.88, 0.88]], table: 0.52, skin: 'turned', fit: 'gussets' },
+    mortar: { pts: ngon(5, 1.2, -Math.PI / 2, 0.5), at: 0.02, table: 0.02, skin: 'knurl', fit: 'quarters' },
+    saw: { ring: true, skin: 'brushed', fit: 'quarters' },
+    flame: { pts: [[-0.86, -1], [0.86, -1], [0.26, 0], [0.86, 1], [-0.86, 1], [-0.26, 0]], table: 0.4, skin: 'weave', fit: 'studs' },
+  };
+
+  /** 切面体：外圈逐面打光，中间一块台面。shade(d) 把受光量 -1..1 变成颜色 */
+  function gem(ctx, pts, { table, twist }, shade, edge) {
+    const [cx, cy] = middle(pts);
+    const top = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const [x, y] = twist ? [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] : p;
+      const k = twist ? table * 1.25 : table;
+      return [cx + (x - cx) * k, cy + (y - cy) * k];
+    });
+    const n = pts.length;
+    const face = (poly, dir, k = 1) => {
+      const l = Math.hypot(...dir) || 1;
+      const style = shade(((dir[0] * LIGHT[0] + dir[1] * LIGHT[1]) / l) * k);
+      fill(ctx, poly, style);
+      outline(ctx, poly, style, 0.006); // 盖住相邻面之间的细缝
+    };
+    pts.forEach((p, i) => {
+      const j = (i + 1) % n;
+      const out = [pts[j][1] - p[1], p[0] - pts[j][0]];
+      if (twist) {
+        face([p, pts[j], top[i]], out);
+        face([pts[j], top[j], top[i]], [pts[j][0] - cx, pts[j][1] - cy], 0.55);
+      } else face([p, pts[j], top[j], top[i]], out);
+    });
+    fill(ctx, top, shade(0.3));
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < n; i++) polyline(ctx, twist ? [top[(i + n - 1) % n], pts[i], top[i]] : [pts[i], top[i]], edge, 0.009);
+    outline(ctx, top, edge, 0.011);
   }
 
-  // ---------- 图形标识 ----------
+  function ball(ctx, r, shade) {
+    const g = ctx.createRadialGradient(-r * 0.35, -r * 0.42, r * 0.05, -r * 0.1, -r * 0.12, r * 1.15);
+    for (const [at, d] of [[0, 1], [0.3, 0.45], [0.62, -0.1], [0.88, -0.75], [1, -0.45]]) g.addColorStop(at, shade(d));
+    fill(ctx, disc(0, 0, r), g);
+  }
 
-  function emblem(shape, r, y = 0) {
-    switch (shape) {
-      case 'triangle': return [[0, y - r * 1.12], [r * 1.16, y + r * 0.88], [-r * 1.16, y + r * 0.88]];
-      case 'circle': return ngon(48, r * 0.98, { y });
-      case 'diamond': return ngon(4, r * 1.2, { y });
-      case 'cross': {
-        const a = r * 0.4;
-        const b = r * 1.05;
-        return move([[-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a]], 0, y);
-      }
-      case 'square': return box(-r * 0.86, y - r * 0.86, r * 0.86, y + r * 0.86);
-      case 'pentagon': return ngon(5, r * 1.08, { y: y + r * 0.06 });
-      case 'hexagon': return ngon(6, r * 1.06, { y, start: 0 });
-      case 'star': return ngon(5, r * 1.24, { y: y + r * 0.08, inner: 0.46 });
-      case 'ring': return ngon(48, r * 1.04, { y });
-      case 'hourglass': return move([[-r * 0.92, -r], [r * 0.92, -r], [r * 0.16, 0], [r * 0.92, r], [-r * 0.92, r], [-r * 0.16, 0]], 0, y);
-      default: return ngon(8, r, { y });
+  function torus(ctx, r, shade) {
+    const mid = r * 0.74;
+    for (let i = 0; i < 7; i++) { // 由外到内一圈圈叠，中间最亮
+      const k = 1 - i / 7;
+      const g = ctx.createLinearGradient(-r, -r, r, r);
+      g.addColorStop(0, shade(0.75 - k));
+      g.addColorStop(0.5, shade(0.2 - k * 0.6));
+      g.addColorStop(1, shade(-0.2 - k * 0.7));
+      outline(ctx, disc(-0.03 * r * (1 - k), -0.03 * r * (1 - k), mid, 60), g, r * 0.54 * k);
     }
   }
 
-  // ---------- 各种类的外壳 ----------
+  // ---------- 外壳 ----------
 
-  /*
-   * body   外壳轮廓
-   * under  画在外壳下面的升级部件，填在外壳缺角里，让剪影随等级变
-   * detail 外壳表面的细节
-   */
-  const SHELL = {
-    // 棱镜炮塔：收尖的塔身，升级长出刀锋
-    triangle: {
-      body: [[-0.12, -0.47], [0.12, -0.47], [0.47, -0.02], [0.47, 0.47], [-0.47, 0.47], [-0.47, -0.02]],
-      em: { r: 0.285, y: 0 },
-      under(ctx, m) {
-        const blade = m.level > 2 ? [[-0.48, -0.52], [-0.2, -0.3], [-0.4, 0.02], [-0.48, 0.02]] : [[-0.47, -0.42], [-0.26, -0.24], [-0.4, 0.02], [-0.47, 0.02]];
-        for (const p of [blade, flipX(blade)]) m.part(p, 0.035);
-        if (m.level > 3) for (const p of [[[-0.21, -0.56], [-0.1, -0.44], [-0.24, -0.3]]]) { m.part(p, 0.02); m.part(flipX(p), 0.02); }
-      },
-      detail(ctx, m) {
-        // 右半背光，像棱镜的两个切面
-        fill(ctx, [[0, -0.47], [0.12, -0.47], [0.47, -0.02], [0.47, 0.47], [0.3, 0.47]], alpha(INK, 0.22));
-        m.seams([[[-0.12, -0.45], [-0.45, 0.14]], [[0.12, -0.45], [0.45, 0.14]]]);
-        m.vents(-0.42, 0.2, 0.09, 3);
-        m.vents(0.33, 0.2, 0.09, 3);
-        m.lamp(box(-0.065, -0.435, 0.065, -0.385));
-      },
-    },
-    // 线圈：整块是圆的，外圈一匝匝绕组
-    circle: {
-      body: ngon(48, 0.475),
-      em: { r: 0.275, y: 0 },
-      under(ctx, m) {
-        const o = m.level > 2 ? 0.5 : 0.465;
-        const clamp = [[-o, -o + 0.07], [-o + 0.07, -o], [-0.17, -o], [-0.17, -0.2], [-0.2, -0.17], [-o, -0.17]];
-        for (let i = 0; i < 4; i++) m.part(turn(clamp, (i * TAU) / 4), 0.035);
-      },
-      detail(ctx, m) {
-        const n = 16;
-        for (let i = 0; i < n; i++) {
-          const a = ((i + 0.5) / n) * TAU;
-          const p = turn([[-0.052, -0.448], [0.052, -0.448], [0.038, -0.345], [-0.038, -0.345]], a);
-          fill(ctx, inset(p, -0.012), alpha(INK, 0.8));
-          const d = -(Math.sin(a) * LIGHT[0] * -1 + Math.cos(a) * LIGHT[1]);
-          const c = i % 4 === 1 ? mix(m.coil, '#0b1016', 0.62) : m.coil;
-          fill(ctx, p, lit(c, d * 0.6));
-          fill(ctx, turn([[-0.046, -0.415], [0.046, -0.415], [0.043, -0.388], [-0.043, -0.388]], a), lit(c, d * 0.6 + 0.4));
-        }
-      },
-    },
-    // 斜切发射井：左下、右上两个大切角，升级露出弹头
-    diamond: {
-      body: [[-0.47, -0.47], [0.04, -0.47], [0.47, -0.04], [0.47, 0.47], [-0.04, 0.47], [-0.47, 0.04]],
-      em: { r: 0.285, y: 0 },
-      under(ctx, m) {
-        const L = m.level > 2 ? 0.66 : 0.59;
-        const head = [[0, -L], [0.075, -L + 0.12], [0.075, -0.28], [-0.075, -0.28], [-0.075, -L + 0.12]];
-        const xs = m.level > 2 ? [-0.17, 0, 0.17] : [-0.1, 0.1];
-        for (const x of xs) {
-          const at = (p) => turn(move(p, x, x ? 0.08 : 0), TAU / 8);
-          m.part(at(head), 0.028);
-          fill(ctx, at([[-0.075, -L + 0.15], [0.075, -L + 0.15], [0.075, -L + 0.19], [-0.075, -L + 0.19]]), INK);
-          fill(ctx, at([[-0.028, -L + 0.045], [0, -L], [0.028, -L + 0.045]]), m.light);
-        }
-        // 左下角的尾焰口
-        for (const x of [-0.12, 0.12]) {
-          const nozzle = [[x - 0.08, 0.3], [x + 0.08, 0.3], [x + 0.1, L - 0.1], [x - 0.1, L - 0.1]];
-          m.part(turn(nozzle, TAU / 8), 0.028);
-          fill(ctx, turn([[x - 0.075, L - 0.155], [x + 0.075, L - 0.155], [x + 0.08, L - 0.115], [x - 0.08, L - 0.115]], TAU / 8), m.light);
-        }
-      },
-      detail(ctx, m) {
-        m.seams([[[-0.47, -0.2], [-0.2, -0.47]], [[0.47, 0.2], [0.2, 0.47]]]);
-        // 沿切角的警示斜条
-        for (const s of [1, -1]) {
-          for (let i = 0; i < 4; i++) {
-            const p = turn([[-0.21 + i * 0.115, -0.335], [-0.155 + i * 0.115, -0.335], [-0.125 + i * 0.115, -0.285], [-0.18 + i * 0.115, -0.285]], TAU / 8 + (s < 0 ? Math.PI : 0));
-            fill(ctx, p, m.on ? alpha(m.light, 0.75) : alpha('#c3ccd4', 0.3));
-          }
-        }
-        m.rivets([[-0.36, -0.36], [0.37, 0.27]]);
-      },
-    },
-    // 装甲闸门：最满最厚的方块，四角大包角
-    cross: {
-      body: box(-0.485, -0.485, 0.485, 0.485, 0.045),
-      bevel: 0.075,
-      em: { r: 0.29, y: 0 },
-      under(ctx, m) {
-        const o = m.level > 2 ? 0.545 : 0.515;
-        const lug = box(-0.2, -o, 0.2, -0.4, 0.03);
-        for (let i = 0; i < 4; i++) m.part(turn(lug, (i * TAU) / 4), 0.025);
-      },
-      detail(ctx, m) {
-        m.seams([[[-0.41, 0], [-0.3, 0]], [[0.3, 0], [0.41, 0]], [[0, -0.41], [0, -0.32]]]);
-        const w = m.level > 2 ? 0.27 : 0.235;
-        const o = 0.485;
-        const corner = [[-o, -o + 0.045], [-o + 0.045, -o], [-o + w, -o], [-o + w, -o + 0.13], [-o + 0.13, -o + w], [-o, -o + w]];
-        for (let i = 0; i < 4; i++) {
-          const p = turn(corner, (i * TAU) / 4);
-          m.drop(() => fill(ctx, inset(p, -0.006), INK));
-          plate(ctx, p, 0.022, m.trim, { face: metal(ctx, p, m.trim) });
-          const [x, y] = turn([[-0.385, -0.385]], (i * TAU) / 4)[0];
-          rivet(ctx, x, y, 0.032, lit(m.trim, -0.2));
-        }
-      },
-    },
+  /** 切角方块，四边中点有卡口 */
+  const CASE = (() => {
+    const [o, c, w, d] = [0.485, 0.06, 0.09, 0.028];
+    const side = [[-o + c, -o], [-w, -o], [-w + d, -o + d], [w - d, -o + d], [w, -o], [o - c, -o]];
+    return [0, 1, 2, 3].flatMap((q) => side.map(([x, y]) => [[x, y], [-y, x], [-x, -y], [y, -x]][q]));
+  })();
+  const spin = (pts, q) => pts.map(([x, y]) => [[x, y], [-y, x], [-x, -y], [y, -x]][q]);
 
-    // ---- 占位种类 ----
-    square: {
-      body: [[-0.34, -0.47], [0.34, -0.47], [0.34, -0.34], [0.47, -0.34], [0.47, 0.34], [0.34, 0.34], [0.34, 0.47], [-0.34, 0.47], [-0.34, 0.34], [-0.47, 0.34], [-0.47, -0.34], [-0.34, -0.34]],
-      em: { r: 0.285, y: 0 },
-      under(ctx, m) { for (let i = 0; i < 4; i++) m.part(turn(box(-0.48, -0.48, -0.36, -0.36), (i * TAU) / 4), 0.025); },
-      detail(ctx, m) { m.rivets([[-0.4, -0.27], [0.4, -0.27], [-0.4, 0.27], [0.4, 0.27]]); },
+  const SKINS = {
+    /** 拉丝金属 */
+    brushed(ctx) {
+      const rnd = seeded(7);
+      for (let i = 0; i < 90; i++) {
+        const y = rnd() - 0.5;
+        const x = rnd() * 0.8 - 0.6;
+        polyline(ctx, [[x, y], [x + 0.2 + rnd() * 0.4, y]], rnd() > 0.5 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.16)', 0.008);
+      }
     },
-    pentagon: {
-      body: [[-0.47, -0.47], [0.47, -0.47], [0.47, -0.1], [0.26, 0.47], [-0.26, 0.47], [-0.47, -0.1]],
-      em: { r: 0.275, y: -0.02 },
-      under(ctx, m) { const p = [[-0.47, 0.02], [-0.3, 0.3], [-0.3, 0.47], [-0.47, 0.47]]; m.part(p.reverse(), 0.03); m.part(flipX(p), 0.03); },
-      detail(ctx, m) { m.seams([[[-0.45, -0.1], [-0.33, -0.1]], [[0.33, -0.1], [0.45, -0.1]]]); m.rivets([[-0.4, -0.4], [0.4, -0.4]]); },
+    /** 车床纹：一圈圈同心刀痕，再加两道锥形反光 */
+    turned(ctx) {
+      for (let r = 0.3; r < 0.7; r += 0.032) {
+        outline(ctx, disc(0, 0, r, 60), 'rgba(0,0,0,.24)', 0.012);
+        outline(ctx, disc(0, 0, r + 0.013, 60), 'rgba(255,255,255,.09)', 0.008);
+      }
+      for (const a of [-2.35, 0.79]) fill(ctx, [[0, 0], [Math.cos(a - 0.2), Math.sin(a - 0.2)], [Math.cos(a + 0.2), Math.sin(a + 0.2)]], 'rgba(255,255,255,.1)');
     },
-    hexagon: {
-      body: [[-0.27, -0.47], [0.27, -0.47], [0.485, 0], [0.27, 0.47], [-0.27, 0.47], [-0.485, 0]],
-      em: { r: 0.275, y: 0 },
-      under(ctx, m) { for (const s of [0, 1, 2, 3]) { const p = [[-0.47, -0.46], [-0.33, -0.46], [-0.33, -0.3], [-0.47, -0.12]]; const q = s & 1 ? flipX(p) : p; m.part(s & 2 ? q.map(([x, y]) => [x, -y]).reverse() : q, 0.028); } },
-      detail(ctx, m) { m.seams([[[-0.46, 0], [-0.34, 0]], [[0.34, 0], [0.46, 0]]]); m.rivets([[-0.24, -0.4], [0.24, -0.4]]); },
+    /** 碳纤维斜编 */
+    weave(ctx) {
+      const u = 0.062;
+      for (let i = -9; i < 9; i++) for (let j = -9; j < 9; j++) {
+        const lightCell = ((i + j) % 4 + 4) % 4 < 2;
+        fill(ctx, box(i * u, j * u, (i + 0.92) * u, (j + 0.92) * u), lightCell ? 'rgba(255,255,255,.075)' : 'rgba(0,0,0,.2)');
+      }
     },
-    star: {
-      body: [[-0.47, -0.47], [-0.2, -0.47], [0, -0.36], [0.2, -0.47], [0.47, -0.47], [0.47, -0.2], [0.36, 0], [0.47, 0.2], [0.47, 0.47], [-0.47, 0.47], [-0.47, 0.2], [-0.36, 0], [-0.47, -0.2]],
-      em: { r: 0.265, y: 0 },
-      under(ctx, m) { m.part([[0, -0.52], [0.14, -0.34], [-0.14, -0.34]], 0.025); for (const a of [-1, 1]) m.part(turn([[0, -0.52], [0.14, -0.3], [-0.14, -0.3]], (a * TAU) / 4), 0.025); },
-      detail(ctx, m) { m.rivets([[-0.38, -0.38], [0.38, -0.38], [-0.39, 0.3], [0.39, 0.3]]); },
-    },
-    ring: {
-      body: ngon(8, 0.51, { start: TAU / 16 }),
-      em: { r: 0.275, y: 0 },
-      under(ctx, m) { for (let i = 0; i < 4; i++) m.part(turn([[-0.47, -0.47], [-0.27, -0.47], [-0.47, -0.27]], (i * TAU) / 4), 0.025); },
-      detail(ctx, m) { for (let i = 0; i < 8; i++) m.seams([turn([[0, -0.45], [0, -0.35]], ((i + 0.5) * TAU) / 8)]); },
-    },
-    hourglass: {
-      body: [[-0.47, -0.47], [0.47, -0.47], [0.47, -0.27], [0.3, 0], [0.47, 0.27], [0.47, 0.47], [-0.47, 0.47], [-0.47, 0.27], [-0.3, 0], [-0.47, -0.27]],
-      em: { r: 0.28, y: -0.01 },
-      under(ctx, m) { const p = [[-0.47, -0.17], [-0.36, 0], [-0.47, 0.17]]; m.part(p.reverse(), 0.02); m.part(flipX(p), 0.02); },
-      detail(ctx, m) { m.rivets([[-0.4, -0.39], [0.4, -0.39]]); },
+    /** 滚花：细密的菱形凸点 */
+    knurl(ctx) {
+      const u = 0.075;
+      for (let i = -8; i < 8; i++) for (let j = -8; j < 8; j++) {
+        const x = (i + (j % 2 ? 0.5 : 0)) * u;
+        const y = j * u;
+        const h = u * 0.4;
+        fill(ctx, [[x - h, y], [x, y - h], [x + h, y]], 'rgba(255,255,255,.1)');
+        fill(ctx, [[x + h, y], [x, y + h], [x - h, y]], 'rgba(0,0,0,.26)');
+      }
     },
   };
 
+  /** 角上的配件，画在外壳表面 */
+  const FITS = {
+    tabs: () => [box(-0.43, -0.43, -0.26, -0.26, 0.02), box(0.26, -0.43, 0.43, -0.26, 0.02)],
+    studs: () => [0, 1, 2, 3].map((q) => spin(box(-0.42, -0.42, -0.27, -0.27, 0.035), q)),
+    gussets: () => [0, 1, 2, 3].map((q) => spin([[-0.44, -0.44], [-0.17, -0.44], [-0.44, -0.17]], q)),
+    quarters: () => [0, 1, 2, 3].map((q) => spin([[-0.44, -0.44], [-0.2, -0.44], ...arc(0, 0, 0.415, -2.08, -2.63, 8), [-0.44, -0.2]], q)),
+  };
+
+  function screw(ctx, x, y, r) {
+    fill(ctx, disc(x, y, r, 14), 'rgba(0,0,0,.6)');
+    fill(ctx, disc(x - r * 0.15, y - r * 0.2, r * 0.6, 14), 'rgba(255,255,255,.28)');
+  }
+
   // ---------- 组装 ----------
 
+  const REACH = [0.265, 0.215, 0.275, 0.335, 0.35, 0.365]; // 核心大小：0 级是空槽的大小，越高级越撑满
+
   function draw(ctx, type, level, px) {
+    if (type.attack === 'wall') { drawWall(ctx, type, level, px); return; }
     const { color } = type;
     const on = level > 0;
-    const shell = SHELL[type.shape] || SHELL.square;
-    const light = mix(color, '#ffffff', 0.62);
-    const deep = mix(color, '#070b12', 0.72);
-
-    // 0 级是断电的石墨灰；通电后外壳整片换成专属色；2 级起陶瓷白镶边，3 级起换金
-    const skin = on ? mix(color, '#0b1119', [0, 0.44, 0.38, 0.32, 0.26, 0.2][level]) : '#454d57';
-    const trim = ['#5d6671', mix(color, '#1a2230', 0.3), '#b9c4cc', '#d79c42', '#ecb958', '#f6e3b4'][level];
-
-    const m = {
-      level, on, light, trim,
-      coil: on ? (level > 1 ? mix(trim, color, 0.3) : mix(color, '#2a1c08', 0.22)) : '#6d7681',
-      part(pts, w) {
-        drop(() => fill(ctx, inset(pts, -0.007), INK));
-        plate(ctx, pts, w * 0.7, trim, { face: metal(ctx, pts, trim) });
-      },
-      seams(segs) {
-        lines(ctx, segs.map((s) => s.map(([x, y]) => [x + 0.009, y + 0.011])), alpha('#ffffff', 0.2), 0.012);
-        lines(ctx, segs, on ? light : alpha(INK, 0.85), on ? 0.02 : 0.017);
-      },
-      vents(x, y, w, n) {
-        for (let i = 0; i < n; i++) {
-          fill(ctx, box(x, y + i * 0.06, x + w, y + i * 0.06 + 0.03), INK);
-          if (on) fill(ctx, box(x + 0.01, y + i * 0.06 + 0.008, x + w - 0.01, y + i * 0.06 + 0.024), color);
-        }
-      },
-      rivets(list) { for (const [x, y] of list) rivet(ctx, x, y, 0.024, on ? trim : '#7d8894'); },
-      lamp(p) { fill(ctx, inset(p, -0.012), INK); fill(ctx, p, on ? light : mix(color, '#20262e', 0.35)); },
-    };
-
-    const glow = (blur, a, paint) => {
+    const core = CORES[type.icon] || CORES.nail;
+    const glow = (blur, style, paint) => {
       ctx.save();
-      ctx.shadowColor = alpha(color, a);
+      ctx.shadowColor = style;
       ctx.shadowBlur = px * blur;
       paint();
       ctx.restore();
     };
+    const shape = (r) => (core.pts ? core.pts.map(([x, y]) => [x * r, y * r + (core.at || 0) * (r / 0.3)]) : disc(0, 0, r * 1.02, 48));
 
-    const drop = (paint) => {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,2,6,.9)';
-      ctx.shadowBlur = px * 0.05;
-      ctx.shadowOffsetX = px * 0.014;
-      ctx.shadowOffsetY = px * 0.022;
-      paint();
-      ctx.restore();
-    };
-    m.drop = drop;
-
-    // 外圈光
-    if (on) glow(0.1 + level * 0.035, 0.75 + level * 0.05, () => { fill(ctx, shell.body, color); if (level > 2) fill(ctx, shell.body, color); });
-
-    // 底座：垫在缺角后面，堆起来不会漏空
-    fill(ctx, box(-0.485, -0.485, 0.485, 0.485, 0.05), INK);
-    plate(ctx, box(-0.465, -0.465, 0.465, 0.465, 0.05), 0.02, on ? mix(deep, '#0c1119', 0.45) : '#181d24', { k: 0.15, power: 0.4 });
-    if (level > 1) shell.under(ctx, m);
-
-    // 外壳
-    drop(() => fill(ctx, inset(shell.body, -0.01), INK));
-    const rim = level > 1 ? trim : on ? mix(color, '#0b1119', 0.12) : '#5d6671';
-    const face = plate(ctx, shell.body, shell.bevel || 0.05, skin, { edge: rim });
+    // 外壳：没激活是中性灰，激活后染上种类色，但仍比核心暗得多
+    if (on) glow(0.07 + level * 0.025, alpha(color, 0.7), () => fill(ctx, CASE, color));
+    fill(ctx, CASE, INK);
+    const metal = on ? mix(mix(color, '#7d8890', 0.3), '#0a0e13', 0.56 - level * 0.05) : '#63676c';
+    const face = plate(ctx, inset(CASE, 0.012), 0.04, metal, { power: 0.75, k: 0.24 });
     ctx.save();
     trace(ctx, face);
     ctx.clip();
-    brushed(ctx, type.id);
-    const wash = ctx.createRadialGradient(-0.32, -0.4, 0.05, -0.1, -0.1, 0.85);
-    wash.addColorStop(0, 'rgba(255,255,255,.15)');
-    wash.addColorStop(0.4, 'rgba(255,255,255,0)');
-    wash.addColorStop(1, 'rgba(0,3,9,.6)');
-    ctx.fillStyle = wash;
-    ctx.fillRect(-0.5, -0.5, 1, 1);
+    SKINS[core.skin](ctx);
     ctx.restore();
-    outline(ctx, face, alpha(INK, 0.55), 0.012);
-    shell.detail(ctx, m);
-
-    // 标识的凹槽
-    const { r, y } = shell.em;
-    const em = emblem(type.shape, r, y);
-    const well = inset(em, -0.05);
-    fill(ctx, inset(well, -0.012), alpha(INK, 0.9));
-    plate(ctx, well, 0.035, on ? mix(deep, INK, 0.35) : '#12161c', { sunk: true, power: 0.6, k: 0.1 });
-
-    // 标识本体
-    if (on) {
-      glow(0.13, 1, () => fill(ctx, em, color));
-      const g = ctx.createLinearGradient(-r * 0.6, y - r, r * 0.6, y + r);
-      g.addColorStop(0, mix(color, '#ffffff', 0.42 + level * 0.03));
-      g.addColorStop(0.5, mix(color, '#ffffff', 0.04 + level * 0.02));
-      g.addColorStop(1, color);
-      plate(ctx, em, 0.035, color, { face: g, power: 0.8 });
-    } else {
-      plate(ctx, em, 0.035, mix(color, '#141a21', 0.27), { power: 0.6, k: 0.3 });
+    for (const p of FITS[core.fit]()) {
+      fill(ctx, inset(p, -0.016), 'rgba(0,0,0,.55)');
+      plate(ctx, p, 0.022, lit(metal, 0.16), { power: 0.9, k: 0.2 });
+      const [x, y] = middle(core.fit === 'gussets' ? p : [p[0], p[Math.floor(p.length / 2)]]);
+      screw(ctx, x, y, 0.024);
     }
-    if (!on && type.shape === 'ring') plate(ctx, ngon(40, r * 0.5, { y }), 0.03, '#12161c', { sunk: true, edge: mix(color, INK, 0.4) });
 
-    // 透光的玻璃感：中间热、左上一道反光；等级越高热芯越大越白
+    // 核心的槽：一圈抛光边，里面全黑
+    const slot = shape(on ? Math.max(0.29, REACH[level]) : 0.29);
+    fill(ctx, inset(slot, -0.075), 'rgba(0,0,0,.5)');
+    plate(ctx, inset(slot, -0.06), 0.03, lit(metal, on ? 0.3 : 0.45), { power: 0.9, k: 0.3 });
+    fill(ctx, inset(slot, -0.03), '#06080b');
+
+    // 核心本体
+    const r = REACH[level];
+    const body = shape(r);
+    const shade = on
+      ? (d) => (d > 0 ? mix(color, '#ffffff', Math.min(0.7, d * 0.58 + level * 0.03)) : mix(color, '#1a0610', Math.min(0.62, -d * 0.55)))
+      : (d) => mix('#2c3035', d > 0 ? '#8b9197' : '#101316', Math.min(1, Math.abs(d) * 0.75));
+    const paint = () => {
+      if (core.ball) ball(ctx, r * 1.02, shade);
+      else if (core.ring) torus(ctx, r * 1.02, shade);
+      else gem(ctx, body, core, shade, on ? alpha('#ffffff', 0.55) : 'rgba(200,206,212,.3)');
+    };
     if (on) {
-      const inner = inset(em, 0.035);
+      if (!core.ring) glow(0.16 + level * 0.02, color, () => fill(ctx, body, color));
+      else glow(0.14, color, () => outline(ctx, disc(0, 0, r * 0.75, 48), color, r * 0.4));
+      paint();
+      // 从核心漏到外壳上的光，和正中的高温点
       ctx.save();
-      trace(ctx, inner);
-      ctx.clip();
-      const heat = [0, 0.5, 0.7, 0.85, 0.95, 1.05][level] * r;
-      const hot = ctx.createRadialGradient(0, y, 0, 0, y, heat);
-      hot.addColorStop(0, alpha('#ffffff', [0, 0.45, 0.95, 1, 1, 1][level]));
-      hot.addColorStop(0.45, alpha(mix(color, '#ffffff', 0.7), [0, 0.2, 0.6, 0.85, 0.95, 1][level]));
-      hot.addColorStop(1, alpha(color, 0));
-      ctx.fillStyle = hot;
-      ctx.fillRect(-0.5, -0.5, 1, 1);
-      fill(ctx, [[-0.5, -0.5], [0.16, -0.5], [-0.34, 0.5], [-0.5, 0.5]], 'rgba(255,255,255,.14)');
-      ctx.restore();
-      if (level > 1) outline(ctx, inner, alpha(light, 0.9), 0.012);
-      if (type.shape === 'ring') plate(ctx, ngon(40, r * 0.5, { y }), 0.03, INK, { sunk: true, edge: mix(color, INK, 0.4) });
-      // 4 级起凹槽外再套一圈能量环，5 级两圈
-      if (level > 3) {
-        ctx.save();
-        trace(ctx, face);
-        ctx.clip();
-        for (let i = 4; i <= level; i++) glow(0.08, 1, () => outline(ctx, inset(well, -0.012 - (i - 4) * 0.036), light, 0.018));
-        ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
+      const spill = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, 0.62);
+      spill.addColorStop(0, alpha(color, 0.4));
+      spill.addColorStop(1, alpha(color, 0));
+      fill(ctx, CASE, spill);
+      if (!core.ring) {
+        const hot = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.75);
+        hot.addColorStop(0, alpha('#ffffff', 0.3 + level * 0.04));
+        hot.addColorStop(1, alpha(color, 0));
+        fill(ctx, disc(0, 0, r * 0.75), hot);
       }
-    }
-
-    if (on) pips(ctx, level, color, px);
+      ctx.restore();
+    } else paint();
+    if (on) pips(ctx, level, px);
   }
 
-  /** 金属拉丝和细划痕，小尺寸下几乎看不见，放大后有质感 */
-  function brushed(ctx, id) {
-    const rnd = seeded([...id].reduce((n, ch) => n * 31 + ch.charCodeAt(0), 7) % 9973);
-    ctx.lineWidth = 0.006;
-    for (let i = 0; i < 46; i++) {
-      const x = rnd() - 0.6;
-      const yy = rnd() - 0.5;
-      ctx.strokeStyle = i % 3 ? `rgba(255,255,255,${0.03 + rnd() * 0.05})` : `rgba(0,0,0,${0.06 + rnd() * 0.12})`;
-      ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + 0.05 + rnd() * 0.25, yy); ctx.stroke();
+  /*
+   * 路障：不发光的结构钢，和模块不是一类东西。空隙是真的镂空。
+   * 1 级交叉撑，2 级加横竖梁，3 级焊死成实心装甲板。
+   */
+  function drawWall(ctx, type, level, px) {
+    const steel = level ? '#7e8488' : '#63676c';
+    const paintIn = level ? type.color : '#7b8085';
+    const beam = ([x0, y0], [x1, y1], w) => {
+      const a = Math.atan2(y1 - y0, x1 - x0);
+      const [dx, dy] = [(-Math.sin(a) * w) / 2, (Math.cos(a) * w) / 2];
+      const p = [[x0 - dx, y0 - dy], [x1 - dx, y1 - dy], [x1 + dx, y1 + dy], [x0 + dx, y0 + dy]];
+      fill(ctx, inset(p, -0.016), INK);
+      plate(ctx, p, w * 0.2, steel, { power: 0.8, k: 0.15 });
+    };
+    const o = 0.485;
+    if (level > 2) {
+      fill(ctx, box(-o, -o, o, o, 0.06), INK);
+      const p = plate(ctx, box(-o + 0.012, -o + 0.012, o - 0.012, o - 0.012, 0.055), 0.05, steel, { power: 0.8, k: 0.25 });
+      ctx.save(); trace(ctx, p); ctx.clip(); SKINS.brushed(ctx); ctx.restore();
+      const boss = box(-0.27, -0.27, 0.27, 0.27, 0.09);
+      fill(ctx, inset(boss, -0.02), INK);
+      gem(ctx, boss, { table: 0.55 }, (d) => lit(steel, d * 0.8 + 0.05), 'rgba(255,255,255,.35)');
+    } else {
+      beam([-0.4, -0.4], [0.4, 0.4], 0.13);
+      beam([-0.4, 0.4], [0.4, -0.4], 0.13);
+      if (level > 1) { beam([0, -0.42], [0, 0.42], 0.12); beam([-0.42, 0], [0.42, 0], 0.12); }
+      // 外框
+      ctx.save();
+      ctx.beginPath();
+      for (const q of [box(-o, -o, o, o, 0.05), box(-o + 0.15, -o + 0.15, o - 0.15, o - 0.15).reverse()]) { q.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y)); ctx.closePath(); }
+      ctx.clip();
+      fill(ctx, box(-o, -o, o, o), INK);
+      plate(ctx, box(-o + 0.012, -o + 0.012, o - 0.012, o - 0.012, 0.045), 0.03, steel, { power: 0.8, k: 0.22 });
+      SKINS.brushed(ctx);
+      fill(ctx, box(-o + 0.13, -o + 0.13, o - 0.13, o - 0.13), INK);
+      ctx.restore();
+      // 中心节点板
+      const hub = ngon(8, level > 1 ? 0.17 : 0.14, Math.PI / 8);
+      fill(ctx, inset(hub, -0.018), INK);
+      plate(ctx, hub, 0.03, paintIn, { power: 0.8, k: 0.25 });
     }
+    // 四角涂装的角铁和螺栓
+    for (let q = 0; q < 4; q++) {
+      const g = spin([[-0.465, -0.42], [-0.42, -0.465], [-0.2, -0.465], [-0.2, -0.36], [-0.36, -0.2], [-0.465, -0.2]], q);
+      fill(ctx, inset(g, -0.014), INK);
+      plate(ctx, g, 0.022, paintIn, { power: 0.8, k: 0.25 });
+      const [[x, y]] = spin([[-0.375, -0.375]], q);
+      screw(ctx, x, y, 0.036);
+    }
+    screw(ctx, 0, 0, 0.045);
+    if (level) pips(ctx, level, px);
   }
 
   /** 底边的等级灯：亮几盏就是几级 */
-  function pips(ctx, level, color, px) {
-    const w = 0.105;
-    const step = 0.16;
+  function pips(ctx, level, px) {
+    const [w, step, y] = [0.075, 0.115, 0.435];
     const total = (level - 1) * step + w;
-    const y0 = 0.375;
-    const bar = [[-total / 2 - 0.05, y0 - 0.035], [total / 2 + 0.05, y0 - 0.035], [total / 2 + 0.085, 0.49], [-total / 2 - 0.085, 0.49]];
-    fill(ctx, bar, INK);
+    fill(ctx, box(-total / 2 - 0.035, y - 0.025, total / 2 + 0.035, y + 0.06, 0.02), INK);
     ctx.save();
-    ctx.shadowColor = color;
-    ctx.shadowBlur = px * 0.05;
-    for (let i = 0; i < level; i++) fill(ctx, box(-total / 2 + i * step, y0, -total / 2 + i * step + w, y0 + 0.08), '#ffffff');
+    ctx.shadowColor = '#ffffff';
+    ctx.shadowBlur = px * 0.04;
+    for (let i = 0; i < level; i++) fill(ctx, box(-total / 2 + i * step, y, -total / 2 + i * step + w, y + 0.04), '#ffffff');
     ctx.restore();
   }
 
@@ -477,7 +406,7 @@ var Tiles = (() => {
   };
 
   function typeOf(id) {
-    return CONFIG.blocks.find((b) => b.id === id) || { id: String(id), shape: 'square', color: '#9aa7b4' };
+    return CONFIG.blocks.find((b) => b.id === id) || { id: String(id), icon: 'nail', color: '#9aa7b4' };
   }
 
   function render(typeId, level, px) {
@@ -496,10 +425,10 @@ var Tiles = (() => {
   const VARIANTS = 5;
   const FRAMES = 4;
 
-  function wreck(variant, stage, frame, px) {
+  function wreck(variant, stage, frame, px, live) {
     const c = offscreen(px);
     const ctx = c.getContext('2d');
-    paintWreck(ctx, variant, stage, frame, px);
+    paintWreck(ctx, variant, stage, frame, px, live);
     // 等级灯那一条擦干净，受损了也要能数清等级
     ctx.globalCompositeOperation = 'destination-out';
     ctx.shadowColor = '#000';
@@ -508,7 +437,7 @@ var Tiles = (() => {
     return c;
   }
 
-  function paintWreck(ctx, variant, stage, frame, px) {
+  function paintWreck(ctx, variant, stage, frame, px, live) {
     const rnd = seeded(variant * 17 + 5);
     ctx.scale(px, px);
     ctx.translate(0.5, 0.5);
@@ -520,17 +449,17 @@ var Tiles = (() => {
       const sx = Math.cos(a) * 0.32;
       const sy = Math.sin(a) * 0.32;
       const soot = ctx.createRadialGradient(sx, sy, 0, sx, sy, 0.24);
-      soot.addColorStop(0, `rgba(3,5,9,${stage > 1 ? 0.7 : 0.5})`);
+      soot.addColorStop(0, `rgba(3,5,9,${stage > 1 ? 0.5 : 0.35})`);
       soot.addColorStop(1, 'rgba(3,5,9,0)');
       ctx.fillStyle = soot;
       ctx.beginPath(); ctx.arc(sx, sy, 0.24, 0, TAU); ctx.fill();
     }
 
     // 掉漆：露出底下的金属
-    for (let i = 0; i < (stage > 1 ? 9 : 5); i++) {
+    for (let i = 0; i < (stage > 1 ? 6 : 4); i++) {
       const a = rnd() * TAU;
       const d = 0.3 + rnd() * 0.08;
-      const p = ngon(7, 0.022 + rnd() * 0.035, { x: Math.cos(a) * d, y: Math.sin(a) * d }).map(([x, y]) => [x + (rnd() - 0.5) * 0.05, y + (rnd() - 0.5) * 0.04]);
+      const p = disc(Math.cos(a) * d, Math.sin(a) * d, 0.022 + rnd() * 0.035, 7).map(([x, y]) => [x + (rnd() - 0.5) * 0.05, y + (rnd() - 0.5) * 0.04]);
       fill(ctx, move(p, 0.005, 0.007), alpha('#ffffff', 0.28));
       fill(ctx, p, 'rgba(26,31,38,.92)');
     }
@@ -545,7 +474,7 @@ var Tiles = (() => {
       let y = Math.sin(a) * 0.46;
       a += Math.PI;
       const pts = [[x, y]];
-      const steps = stage > 1 ? 9 : 7;
+      const steps = stage > 1 ? 7 : 5;
       for (let k = 0; k < steps; k++) {
         a += (rnd() - 0.5) * 1.7;
         const len = 0.04 + rnd() * 0.055;
@@ -553,7 +482,7 @@ var Tiles = (() => {
         y += Math.sin(a) * len;
         pts.push([x, y]);
       }
-      cracks.push({ pts, w: stage > 1 ? 0.036 : 0.026 });
+      cracks.push({ pts, w: stage > 1 ? 0.034 : 0.028 });
       const [bx, by] = pts[3];
       const b = a + (rnd() > 0.5 ? 1.1 : -1.1);
       cracks.push({ pts: [[bx, by], [bx + Math.cos(b) * 0.09, by + Math.sin(b) * 0.09], [bx + Math.cos(b + 0.5) * 0.15, by + Math.sin(b + 0.5) * 0.15]], w: 0.018 });
@@ -577,11 +506,12 @@ var Tiles = (() => {
 
     // 大裂口：边上崩掉一块，里面烧着
     const ha = [-2.4, -0.6, 2.75, -1.1, 0.35][variant]; // 避开底边的等级灯
-    const hx = Math.cos(ha) * 0.34;
-    const hy = Math.sin(ha) * 0.34;
-    const hole = ngon(15, 0.13, { x: hx, y: hy }).map(([x, y], i) => { const k = 0.72 + rnd() * 0.3 + (i % 3 ? 0 : 0.25); return [hx + (x - hx) * k, hy + (y - hy) * k]; });
+    const hx = Math.cos(ha) * 0.38;
+    const hy = Math.sin(ha) * 0.38;
+    const hole = disc(hx, hy, 0.105, 15).map(([x, y], i) => { const k = 0.72 + rnd() * 0.3 + (i % 3 ? 0 : 0.25); return [hx + (x - hx) * k, hy + (y - hy) * k]; });
     fill(ctx, move(hole, 0.009, 0.012), alpha('#ffffff', 0.45));
     fill(ctx, hole, INK);
+    if (!live) return; // 没通电的灰块只破洞，不冒火
     const heat = ctx.createRadialGradient(hx, hy, 0, hx, hy, 0.14);
     const power = [1, 0.55, 0.85, 0.4][frame];
     heat.addColorStop(0, `rgba(255,170,70,${power})`);
@@ -604,8 +534,8 @@ var Tiles = (() => {
         y += Math.sin(a) * 0.06;
         bolt.push([x, y]);
       }
-      lines(ctx, [bolt], 'rgba(255,170,60,.45)', 0.05);
-      lines(ctx, [bolt], '#fff3cf', 0.018);
+      polyline(ctx, bolt, 'rgba(255,170,60,.45)', 0.05);
+      polyline(ctx, bolt, '#fff3cf', 0.018);
     }
   }
 
@@ -614,13 +544,13 @@ var Tiles = (() => {
     clear() { cache = new Map(); },
 
     /** (x, y) 是方块中心，s 是一格边长 */
-    drawDamage(ctx, x, y, s, hpRatio, id = 0) {
+    drawDamage(ctx, x, y, s, hpRatio, id = 0, live = true) {
       if (!(hpRatio < 0.66)) return;
       const stage = hpRatio < 0.33 ? 2 : 1;
       const v = Math.abs(id | 0) % VARIANTS;
-      const frame = stage > 1 ? Math.floor(performance.now() / 110 + v * 1.7) % FRAMES : 0;
+      const frame = live && stage > 1 ? Math.floor(performance.now() / 110 + v * 1.7) % FRAMES : 0;
       const px = Math.max(1, Math.round(s * (ctx.getTransform().a || 1)));
-      ctx.drawImage(cached(`d${v}|${stage}|${frame}|${px}`, () => wreck(v, stage, frame, px)), x - s / 2, y - s / 2, s, s);
+      ctx.drawImage(cached(`d${v}|${stage}|${frame}|${px}|${live}`, () => wreck(v, stage, frame, px, live)), x - s / 2, y - s / 2, s, s);
     },
 
     icon(canvas, typeId, level = 0) {

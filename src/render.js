@@ -117,7 +117,7 @@ var Renderer = (() => {
             const c = this.types[e.block.type].color;
             flash(e.col + 0.5, e.row + 0.5, 1.6, e.block.level ? c : '#ffffff', 0.2);
             burst(e.col + 0.5, e.row + 0.5, '#9fb0b8', 8, 3.5, 9);
-            burst(e.col + 0.5, e.row + 0.5, c, 5, 3, 9);
+            if (e.block.level) burst(e.col + 0.5, e.row + 0.5, c, 5, 3, 9);
             break;
           }
           case 'baseHit': this.hit = 1; this.shake = 1; break;
@@ -204,6 +204,7 @@ var Renderer = (() => {
       if (view.aim) this._aim(game, view);
       game.board.forEach((b, col, row) => this._block(b, col, row));
       for (const f of game.board.falling) if (f.y < rows + 0.6) this._block(f.block, f.col, f.y);
+      this._links(game.board);
       if (view.moving) this._moveHints(game, view);
       if (view.type) this._matchHints(game, view);
 
@@ -239,12 +240,33 @@ var Renderer = (() => {
       const cx = this.X(col + 0.5);
       const cy = this.Y(y + 0.5);
       ctx.drawImage(this._sprite(b.type, b.level), cx - size / 2, cy - size / 2, size, size);
-      if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b.hp / b.maxHp, b.id);
+      if (b.hp < b.maxHp * 0.66) Tiles.drawDamage(ctx, cx, cy, s, b.hp / b.maxHp, b.id, b.level > 0);
       if (b.hurt > 0) {
         ctx.fillStyle = 'rgba(255,255,255,.3)';
         ctx.fillRect(cx - s * 0.46, cy - s * 0.46, s * 0.92, s * 0.92);
       }
       if (b.hp < b.maxHp) this._bar(cx, cy + s * 0.4, s * 0.7, b.hp / b.maxHp, '#e9fbff');
+    }
+
+    /** 相邻的同种同级之间亮一个接头，一眼看出哪些已经连上、还差几块 */
+    _links(board) {
+      const { ctx, s } = this;
+      board.forEach((b, col, row) => {
+        if (b.level >= board.maxLevel) return;
+        for (const [dx, dy] of [[1, 0], [0, 1]]) {
+          const o = board.get(col + dx, row + dy);
+          if (!o || o.type !== b.type || o.level !== b.level) continue;
+          const x = this.X(col + 0.5 + dx / 2);
+          const y = this.Y(row + 0.5 + dy / 2);
+          // 正好卡进两块外壳中点的卡口
+          const [w, h] = dx ? [s * 0.15, s * 0.17] : [s * 0.17, s * 0.15];
+          const color = b.level ? this.types[b.type].color : '#c9ced2';
+          ctx.fillStyle = '#05080d';
+          ctx.fillRect(x - w / 2, y - h / 2, w, h);
+          ctx.fillStyle = color;
+          ctx.fillRect(x - w / 2 + s * 0.03, y - h / 2 + s * 0.03, w - s * 0.06, h - s * 0.06);
+        }
+      });
     }
 
     _sprite(type, level) {

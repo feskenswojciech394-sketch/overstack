@@ -1,10 +1,12 @@
 /* 用 WebAudio 合成全部音效和环境底噪，没有音频文件。必须在用户点击后调用 unlock()。 */
 var Sound = (() => {
   let ac = null;
-  let master = null; // 所有声音都经过它，静音只改这里
+  let master = null; // 所有音效都经过它
   let echo = null;   // 短回声，给大事件一点空间感
   let noise = null;
   let muted = false;
+  let musicOn = true;
+  const syncMusic = () => Music.setVolume(musicOn && !muted ? 1 : 0); // 静音时音乐也不再计算
   const lastAt = {};
   const MIN_GAP = { laser: 0.09, shoot: 0.1, kill: 0.07, pulse: 0.12, blockBreak: 0.08, blast: 0.08, foeHit: 0.08, land: 0.05, heal: 0.6 };
 
@@ -13,7 +15,12 @@ var Sound = (() => {
     master = ac.createGain();
     master.gain.value = muted ? 0 : 1;
     const limit = ac.createDynamicsCompressor();
-    master.connect(limit).connect(ac.destination);
+    const guard = ac.createDynamicsCompressor(); // 总出口只防爆音
+    guard.threshold.value = -3;
+    guard.knee.value = 0;
+    guard.ratio.value = 20;
+    guard.attack.value = 0.002;
+    master.connect(limit).connect(guard).connect(ac.destination);
 
     noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const data = noise.getChannelData(0);
@@ -29,6 +36,7 @@ var Sound = (() => {
     echo.connect(dull).connect(back).connect(echo);
     dull.connect(master);
     ambient();
+    Music.attach(ac, guard); // 不过音效的压缩器，免得爆炸一响音乐就忽大忽小
   }
 
   /** 环境底噪：两个错开一点的低音，加一层缓慢起伏的风 */
@@ -169,14 +177,18 @@ var Sound = (() => {
     },
     setMuted(v) {
       muted = v;
+      syncMusic();
       if (ac) master.gain.setTargetAtTime(v ? 0 : 1, ac.currentTime, 0.02);
     },
+    music: Music,
+    setMusic(on) { musicOn = on; syncMusic(); },
     ui: fire,
     consume(events) {
       const seen = new Set(); // 同一帧同一种声音只响一次
       for (const e of events) {
         if (seen.has(e.type)) continue;
         seen.add(e.type);
+        if (e.type === 'lastStand') Music.duck();
         fire(e.type, e);
       }
     },

@@ -27,7 +27,7 @@
   let started = false; // false 时在主界面一侧，画布画标题背景
 
   // 操作状态
-  let selected = null;               // 队列方块 id 或 'stash'
+  let selected = null;               // 队列方块 id，或 'stash'、'barrier'
   let move = null;                   // 挪动模式：{ blockId: null | id }
   let aimCol = null;
   let pointer = null;                // 正在按住的指针 id
@@ -38,7 +38,7 @@
   function loadSettings() {
     try {
       const s = { ...CONFIG.defaults, ...JSON.parse(localStorage.getItem('overstack.settings') || '{}') };
-      return { bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, typeCount: s.typeCount === 10 ? 10 : 4 };
+      return { music: s.music !== false, bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, typeCount: s.typeCount === 10 ? 10 : 4 };
     } catch { return { ...CONFIG.defaults }; }
   }
   // 看过的内容只自动出现一次
@@ -55,11 +55,13 @@
     running = false;
     if (from) from.hidden = true;
     $('set-bag').checked = settings.bag;
+    $('set-music').checked = settings.music;
     $('set-smash').checked = settings.smash;
     $('set-stash').checked = settings.stash;
     $('set-rescue').checked = settings.rescue;
     $(`types-${settings.typeCount}`).checked = true;
-    $('settings-ok').textContent = started && !game.over ? '保存并重开' : '保存';
+    $('settings-ok').textContent = '保存';
+    $('settings-note').hidden = !(started && !game.over);
     $('settings').hidden = false;
   }
   function closeSettings() {
@@ -69,13 +71,17 @@
   }
   $('settings').addEventListener('submit', (e) => {
     e.preventDefault();
+    const before = JSON.stringify({ ...settings, music: 0 });
     settings = {
+      music: $('set-music').checked,
       bag: $('set-bag').checked, smash: $('set-smash').checked, stash: $('set-stash').checked,
       rescue: $('set-rescue').checked,
       typeCount: $('types-10').checked ? 10 : 4,
     };
     try { localStorage.setItem('overstack.settings', JSON.stringify(settings)); } catch { /* 存不了就只管这一次 */ }
-    if (started && !game.over) { $('settings').hidden = true; newGame(); return; }
+    Sound.setMusic(settings.music);
+    const changed = JSON.stringify({ ...settings, music: 0 }) !== before; // 只改音乐不用重开
+    if (changed && started && !game.over) { $('settings').hidden = true; newGame(); return; }
     if (!started) { game = new Game(CONFIG, settings); layout(); syncPanels(); }
     closeSettings();
   });
@@ -343,6 +349,7 @@
 
   function currentSource() {
     if (selected === 'stash' && game.stashed) return 'stash';
+    if (selected === 'barrier' && game.barriers) return 'barrier';
     if (game.queue.some((q) => q.id === selected)) return selected;
     selected = game.queue.length ? game.queue[0].id : null; // 没选时默认最早来的那块
     return selected;
@@ -350,6 +357,7 @@
   function sourceType() {
     const src = currentSource();
     if (src === 'stash') return game.stashed.type;
+    if (src === 'barrier') return 'barrier';
     const item = game.queue.find((q) => q.id === src);
     return item ? item.type : null;
   }
@@ -428,7 +436,21 @@
     if (game.stashed) { selected = 'stash'; return; }
     const src = currentSource();
     if (src !== null && game.stash(src)) selected = null;
+    else if (src === 'barrier') toast('路障不用暂存');
   };
+
+  // 路障：点一下选中，也可以直接拖进场地
+  const pickBarrier = () => {
+    if (!running) return false;
+    if (!game.barriers) { toast('路障还在焊，稍等'); return false; }
+    move = null;
+    selected = 'barrier';
+    return true;
+  };
+  $('barrier').addEventListener('pointerdown', (e) => {
+    if (pointer === null && pickBarrier()) pointer = e.pointerId;
+  });
+  $('barrier').addEventListener('click', (e) => { if (!e.detail) pickBarrier(); }); // 键盘
 
   const slotButtons = slots.map((_, i) => {
     const btn = document.createElement('button');
@@ -483,7 +505,7 @@
           el('b', { textContent: c.name }), el('i', { textContent: c.fly ? '飞行' : '地面', className: c.fly ? 'fly' : '' }), el('i', { textContent: `第 ${first + 1} 波出现` }),
           el('p', { textContent: `${c.desc}。${lore}` }), el('p', { textContent: `应对：${tip}`, className: 'tip' }))), c.color);
     }));
-    $('codex-blocks').replaceChildren(...basic.map((t) => tint(el('li', {},
+    $('codex-blocks').replaceChildren(...[...basic, typeById.barrier].map((t) => tint(el('li', {},
       tile(t.id, 1),
       el('div', {}, el('b', { textContent: t.name }), el('p', { textContent: `${STORY.tiles[t.attack].role}。${STORY.tiles[t.attack].lore}` }))), t.color)));
     $('waves').replaceChildren(...CONFIG.waves.map(() => el('span', {}, el('i', {}))));
@@ -498,13 +520,14 @@
     const pics = [
       [el('span', { className: 'fall' }, tile(b, 0), arrow('M12 2v18M5 13l7 7 7-7'), tile(a, 0), tile(c, 0), tile(d, 0))],
       [...Array.from({ length: mergeCount }, () => tile(a, 0)), arrow('M3 12h17M13 5l7 7-7 7'), Object.assign(tile(a, 1), { className: 'big' })],
-      [tile(d, 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
+      [tile('barrier', 1), arrow('M21 12H4M11 5l-7 7 7 7'), Object.assign(picture(200, (c) => Foes.icon(c, 'ground')), { className: 'big' })],
     ];
     const fill = { merge: mergeCount, level: CONFIG.fall.maxLevel, prep: CONFIG.timing.prep, waves: CONFIG.waves.length };
     const text = (t) => t.replace(/\{(\w+)\}/g, (_, k) => fill[k]);
     $('brief-list').replaceChildren(...STORY.brief.map((r, i) => el('li', {},
       el('div', { className: 'pic' }, ...pics[i]), el('b', { textContent: text(r.title) }), el('p', { textContent: text(r.text) }))));
 
+    Tiles.icon($('barrier').querySelector('canvas'), 'barrier', 1);
     document.querySelectorAll('[data-foe]').forEach((c) => Foes.icon(c, c.dataset.foe));
     document.querySelectorAll('.trio canvas').forEach((c) => Tiles.icon(c, a, 0));
     Tiles.icon(document.querySelector('.fused'), a, 2);
@@ -533,7 +556,7 @@
         btn.classList.toggle('empty', !type);
         btn.setAttribute('aria-label', type ? typeById[type].name : '空位');
         Tiles.icon(btn.firstChild, type, 0);
-        btn.children[1].replaceChildren(...[...(type ? typeById[type].name.replace('占位·', '') : '')].map((ch) => el('span', { textContent: ch }))); // 竖排
+        btn.children[1].replaceChildren(...[...(type ? typeById[type].name : '')].map((ch) => el('span', { textContent: ch }))); // 竖排
         if (type) tint(btn, typeById[type].color);
       });
       set(`fit${i}`, !!item && fits.has(item.type), (on) => btn.classList.toggle('fit', on));
@@ -551,6 +574,13 @@
       $('stash').lastChild.textContent = type ? '取出' : '空';
     });
     set('stashOn', src === 'stash' && !move, (on) => $('stash').classList.toggle('picked', on));
+
+    const { cooldown, max } = CONFIG.skills.barrier;
+    text($('barrier').querySelector('em'), String(game.barriers));
+    text($('barrier').lastChild, game.barriers < max ? `${Math.ceil(game.barrierTimer)} 秒 +1` : '已攒满');
+    $('barrier').style.setProperty('--cool', game.barriers ? 0 : game.barrierTimer / cooldown);
+    set('barrierReady', game.barriers > 0, (on) => $('barrier').classList.toggle('ready', on));
+    set('barrierOn', src === 'barrier' && !move, (on) => $('barrier').classList.toggle('on', on));
 
     const usable = { move: game.board.stacks.some((s) => s.length), freeze: game.enemies.length > 0 };
     for (const name of ['move', 'freeze']) {
@@ -610,9 +640,23 @@
       if (move && move.blockId && !game.board.find(move.blockId)) move.blockId = null; // 选中的方块没了
       if (game.over) { running = false; releasePointer(); move = null; endGame(); }
     }
+    score();
     if (!started) renderer.drawTitle(dt);
     else drawBattle(dt);
     requestAnimationFrame(frame);
+  }
+
+  /** 配乐跟着局面走：场景看阶段，紧张程度看敌人离基地多近、血还剩多少 */
+  function score() {
+    const { phase, wave } = game;
+    const last = wave === CONFIG.waves.length - 1;
+    Sound.music.scene(!started ? 'title' : game.over ? phase : phase === 'prep' ? 'prep' : last ? 'final' : 'battle');
+    Sound.music.pause(started && !running && !game.over);
+    if (!started || game.over) return;
+    const near = game.enemies.reduce((m, e) => Math.max(m, 1 - e.x / CONFIG.grid.cols), 0);
+    const crowd = Math.min(1, game.enemies.length / 22);
+    const hurt = 1 - game.baseHp / CONFIG.base.hp;
+    Sound.music.intensity(phase === 'prep' ? game.phaseTime / CONFIG.timing.prep : Math.min(1, crowd * 0.45 + near * 0.3 + hurt * 0.5));
   }
 
   function endGame() {
@@ -626,7 +670,7 @@
     const view = {
       aim: aimCol === null || (move && (!picked || picked.col === aimCol)) ? null : { col: aimCol },
       type: picked ? picked.block.type : sourceType(),
-      level: picked ? picked.block.level : 0,
+      level: picked ? picked.block.level : currentSource() === 'barrier' ? typeById.barrier.startLevel : 0,
       picked: picked ? move.blockId : null,
       moving: !!move,
     };
@@ -635,6 +679,7 @@
     syncPanels();
   }
 
+  Sound.setMusic(settings.music);
   drawGuides();
   layout();
   requestAnimationFrame((t) => { last = t; frame(t); });

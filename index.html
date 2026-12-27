@@ -31,6 +31,7 @@
     <aside id="skills">
       <button id="skill-move" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.500h7v7h-7zM7 10V4h10v13M13 13.500l4 4 4-4"/></svg><em></em></span><b>挪动</b><small></small></button>
       <button id="skill-freeze" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.500l15.6 9M19.8 7.500l-15.6 9M9.5 4.500L12 7l2.5-2.500M9.5 19.500L12 17l2.5 2.5"/></svg><em></em></span><b>冰冻</b><small></small></button>
+      <button id="barrier" type="button" class="skill"><span class="ico"><canvas width="128" height="128"></canvas><em></em></span><b>路障</b><small></small></button>
       <button id="stash" type="button" class="skill none" hidden><span class="ico"><canvas width="128" height="128"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v7h16v-7M12 4v10M8 10.500l4 4 4-4"/></svg></span><b>暂存</b><small></small></button>
     </aside>
 
@@ -139,10 +140,11 @@
       <label class="opt"><span><b>暂存格</b><small>左侧多一格，可存 1 个方块</small></span><input type="checkbox" role="switch" id="set-stash"></label>
       <label class="opt"><span><b>救场机制</b><small>保底、补给、最后防线</small></span><input type="checkbox" role="switch" id="set-rescue"></label>
       </div>
-      <fieldset class="opt"><span><b>方块种类</b><small>10 种里多出的 6 种是占位图形</small></span>
+      <label class="opt"><span><b>音乐</b><small>关掉只留音效</small></span><input type="checkbox" role="switch" id="set-music"></label>
+      <fieldset class="opt"><span><b>方块种类</b><small>多出 6 种武器，更难凑齐</small></span>
         <span class="seg"><label><input type="radio" name="types" value="4" id="types-4"><i>4 种</i></label><label><input type="radio" name="types" value="10" id="types-10"><i>10 种</i></label></span>
       </fieldset>
-      <div class="row end"><button type="button" id="settings-cancel">取消</button><button type="submit" class="primary" id="settings-ok"></button></div>
+      <div class="row end"><small id="settings-note" hidden>改玩法选项会重开这一局</small><button type="button" id="settings-cancel">取消</button><button type="submit" class="primary" id="settings-ok"></button></div>
     </form>
   </section>
 
@@ -189,6 +191,7 @@
 <script src="src/art/tiles.js"></script>
 <script src="src/art/scene.js"></script>
 <script src="src/render.js"></script>
+<script src="src/music.js"></script>
 <script src="src/sound.js"></script>
 <script src="src/story.js"></script>
 <script src="src/main.js"></script>
