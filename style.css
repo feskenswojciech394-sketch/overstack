@@ -124,7 +124,9 @@ header {
 #slots .fit em { display: block; }
 #slots .fit { --edge: var(--hot); }
 #slots .fit::before { inset: 2px; }
-#slots .fit canvas, #slots .fit b { translate: 0 -5px; }
+#slots .fit canvas { translate: 0 -5px; }
+#slots .fit b { translate: 0 -7px; }
+#slots .fit b span { font-size: .9em; line-height: 1.08; } /* 给底部的“可合成”让出位置 */
 #slots .fit::after { content: ""; position: absolute; inset: 0; background: var(--hot); opacity: 0; animation: fit 1s ease-in-out infinite alternate; pointer-events: none; }
 @keyframes fit { to { opacity: .2; } }
 #slots .on { --edge: #fff; }
