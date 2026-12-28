@@ -172,6 +172,7 @@
     Sound.setMusic(settings.music);
     if (rules() !== before && started && !game.over) { $('settings').hidden = true; newGame(); return; }
     if (!started) { game = createGame(); layout(); syncPanels(); }
+    if (settingsBack === $('result')) showResult(); // “再来有失败支援”按新设置重写
     closeSettings();
   });
   $('settings-cancel').onclick = closeSettings;
@@ -588,7 +589,7 @@
       ['放置数', s.placed], ['激活数', s.activated],
       ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
       ...CONFIG.fall.merges.filter((m) => m.shield || m.up > 1).map((m) => [`${m.count} 合 1`, `${s.merges[m.count] || 0} 次`]),
-      ['最久没等到', drought], settings.easy ? ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`] : ['消灭敌人', s.kills],
+      ['最久没等到', drought], game.settings.easy ? ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`] : ['消灭敌人', s.kills],
     ];
     $('result-stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
     const [head, field, total] = document.querySelectorAll('#result tr');
@@ -605,6 +606,7 @@
   // ---------- 布局 ----------
 
   let rotated = false;
+  let dockTop = 0; // 底下那条的上沿，画布坐标
   function layout() {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -627,7 +629,9 @@
     shown.forEach((b, i) => { b.querySelector('kbd').textContent = i + 1; });
     const count = shown.length + slots.length;
     const gap = h > 560 ? 8 : 5;
-    const tile = Math.floor(Math.min(88, Math.max(44, h * 0.136), (inner - 14 - gap * count) / count));
+    // 技能和队列各自里面有缝，两组之间至少空 14
+    const tile = Math.floor(Math.min(88, Math.max(44, h * 0.136), (inner - 14 - gap * (count - 2)) / count));
+    dockTop = h - pad('Bottom') - tile;
     const head = h > 560 ? 46 : 34;
     app.style.setProperty('--tile', `${tile}px`);
     app.style.setProperty('--gap', `${gap}px`);
@@ -647,8 +651,10 @@
     const r = canvas.getBoundingClientRect();
     return rotated ? [e.clientY - r.top, r.right - e.clientX] : [e.clientX - r.left, e.clientY - r.top];
   }
-  const cellFromEvent = (e) => renderer.cellAt(...canvasPoint(e));
-  const spotFromEvent = (e) => renderer.pointAt(...canvasPoint(e)); // 带小数，投弹和射线用
+  // 场地的点击范围比地面线低一点，会伸到底下那条里。到它的上沿为止，不然点格子上半截就把方块扔下去了
+  const inField = (e, find) => { const [x, y] = canvasPoint(e); return y < dockTop ? find(x, y) : null; };
+  const cellFromEvent = (e) => inField(e, (x, y) => renderer.cellAt(x, y));
+  const spotFromEvent = (e) => inField(e, (x, y) => renderer.pointAt(x, y)); // 带小数，投弹和射线用
 
   // ---------- 操作：按下瞄准，滑动调整，松手确认 ----------
 
@@ -808,8 +814,11 @@
 
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
-    // 键盘：1 到 6 对应底下从左到右的技能
-    if (running && /^[1-6]$/.test(e.key) && !e.repeat) { [...$('skills').children].filter((b) => !b.hidden)[e.key - 1]?.click(); return; }
+    // 键盘：1 到 6 对应底下从左到右的技能。带修饰键的是浏览器快捷键；正按着瞄准时不换，免得松手变成别的
+    if (/^[1-6]$/.test(e.key)) {
+      if (running && !e.repeat && pointer === null && !(e.ctrlKey || e.altKey || e.metaKey)) [...$('skills').children].filter((b) => !b.hidden)[e.key - 1]?.click();
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (!$('story').hidden) { endStory(); return; }
     if (!$('codex').hidden) { closeCodex(); return; }
@@ -972,7 +981,10 @@
     text($('barrier').querySelector('em'), String(game.barriers));
     cool('barrier', game.barriers < max ? game.barrierTimer / cooldown : 0);
     set('barrierReady', game.barriers > 0, (on) => $('barrier').classList.toggle('ready', on));
-    set('barrierOn', src === 'barrier' && !busy, (on) => $('barrier').classList.toggle('on', on));
+    set('barrierOn', src === 'barrier' && !busy, (on) => {
+      $('barrier').classList.toggle('on', on);
+      $('barrier').querySelector('b').textContent = on ? '取消' : '路障';
+    });
 
     const foes = game.enemies.length > 0;
     const usable = { move: game.board.stacks.some((s) => s.length), freeze: foes, bomb: foes, ray: foes };
@@ -1111,7 +1123,7 @@
     renderer.draw(game, view, running || game.over ? dt : 0);
     syncFits(dt);
     syncPanels();
-    slideQueue(running || game.over || !$('paused').hidden ? dt : 0); // 暂停、结束时让滑到一半的滑完
+    slideQueue(running || $('drop').hidden ? dt : 0); // 暂停、开设置、结束时让滑到一半的滑完；换关的牌子盖着时先不动
   }
 
   Sound.setMusic(settings.music);

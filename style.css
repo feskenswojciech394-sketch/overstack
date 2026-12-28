@@ -285,7 +285,7 @@ h1 svg { width: 100%; height: auto; overflow: visible; }
 #brief-list .pic .aim { flex: none; } #brief-list .pic .aim canvas { display: block; }
 /* 后两幅只有两样东西，画大一点 */
 #brief-list .pic > canvas:first-child:has(+ svg), #brief-list .pic .aim canvas { width: 40px; height: 40px; }
-#brief-list .pic > svg:nth-child(2) + .big { width: 56px; height: 56px; }
+#brief-list .pic > :first-child:not(.five) + svg + .big { width: 56px; height: 56px; }
 #brief-list .fall { display: grid; justify-items: center; grid-template-columns: repeat(3, auto); gap: 1px; }
 #brief-list .fall canvas { width: 28px; height: 28px; }
 #brief-list .fall > :first-child, #brief-list .fall svg { grid-column: 2; }
@@ -396,7 +396,7 @@ td { font-weight: 700; }
 #app.tight .entries { grid-template-columns: 1fr; }
 #app.tight #brief .card { padding: 9px 12px; } #app.tight #brief h2 { font-size: 18px; margin-bottom: 5px; } #app.tight #brief .row.end { margin-top: 6px; }
 #app.tight #brief-list { gap: 10px; } #app.tight #brief-list .pic { height: 66px; margin-bottom: 5px; } #app.tight #brief-list b { font-size: 12.5px; white-space: nowrap; letter-spacing: -.5px; } #app.tight #brief-list p { margin-top: 2px; font-size: 12.5px; }
-#app.slim #brief-list .pic > canvas { width: 18px; height: 18px; } #app.slim #brief-list .pic > .big { width: 27px; height: 27px; } #app.slim #brief-list .pic > canvas:first-child:has(+ svg), #app.slim #brief-list .pic .aim canvas { width: 30px; height: 30px; } #app.slim #brief-list .pic > svg:nth-child(2) + .big { width: 38px; height: 38px; } #app.slim #brief-list .five + svg + .big { width: 31px; height: 31px; } #app.slim #brief-list .pic > svg { width: 11px; margin: 0 1px; }
+#app.slim #brief-list .pic > canvas { width: 18px; height: 18px; } #app.slim #brief-list .pic > .big { width: 27px; height: 27px; } #app.slim #brief-list .pic > canvas:first-child:has(+ svg), #app.slim #brief-list .pic .aim canvas { width: 30px; height: 30px; } #app.slim #brief-list .pic > :first-child:not(.five) + svg + .big { width: 38px; height: 38px; } #app.slim #brief-list .five + svg + .big { width: 31px; height: 31px; } #app.slim #brief-list .pic > svg { width: 11px; margin: 0 1px; }
 #app.slim #brief-list .five canvas { width: 14px; height: 14px; } #app.slim #brief-list .fall canvas { width: 22px; height: 22px; }
 #app.tight #story-text p { font-size: 15px; }
 .slim #waves { width: 118px; } .slim .phase b { font-size: 15px; } .slim .phase div > span { font-size: 12px; margin-left: 5px; } 

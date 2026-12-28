@@ -780,7 +780,7 @@ var Renderer = (() => {
       if (e.shield > 0 && ease > 0.4) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);
       if (e.stun > 0) Foes.drawStun(ctx, x, y, r, this.clock, e.seed);
       this._mended(e, x, y, r);
-      if (e.boss) return; // 血条在战场顶上
+      if (e.boss || ease <= 0.4) return; // 巢主的血条在战场顶上；身子还藏在洞里的不画
       const top = y - r * 1.35 - s * 0.08;
       if (e.hp < e.maxHp) this._bar(x, top, s * 0.55, e.hp / e.maxHp, '#ff5a4a');
       if (e.shield > 0 && (e.hp < e.maxHp || e.shield < e.maxShield)) this._bar(x, top - s * 0.1, s * 0.55, e.shield / e.maxShield, FOE_SHIELD);
