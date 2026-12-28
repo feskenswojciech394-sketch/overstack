@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#04090b">
+<meta name="theme-color" content="#0a0c1c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M7 0h25v25l-7 7H0V7z' fill='%23081216'/%3E%3Cpath d='M7 21v-7M12 24V9M16 27V5M20 24V9M25 21v-7' stroke='%235fe3e0' stroke-width='2.4'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,8 +18,8 @@
 
   <div id="hud">
     <header>
-      <div class="base"><span>基地</span><div class="hpbar"><i id="hp-fill"></i><b id="hp"></b></div></div>
-      <div class="phase"><div><b id="phase"></b><span id="phase-sub"></span></div><div id="waves" aria-hidden="true"></div></div>
+      <div class="phase"><div><b id="phase"></b><span id="phase-sub"></span></div><div id="waves" aria-hidden="true"></div><span id="hp" class="sr"></span></div>
+      <div id="comms" role="status"><span class="xian" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><p><b>弦</b><span id="comms-text"></span></p></div>
       <div class="tools">
         <button id="btn-full" type="button" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
         <button id="btn-sound" type="button" aria-label="声音" title="声音：开" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path class="on" d="M15.5 9.5v5M19 6.5v11"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
@@ -28,30 +28,27 @@
       </div>
     </header>
 
-    <aside id="skills">
-      <button id="skill-move" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.500h7v7h-7zM7 10V4h10v13M13 13.500l4 4 4-4"/></svg><em></em></span><b>挪动</b><small></small></button>
-      <button id="skill-freeze" type="button" class="skill"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.500l15.6 9M19.8 7.500l-15.6 9M9.5 4.500L12 7l2.5-2.500M9.5 19.500L12 17l2.5 2.5"/></svg><em></em></span><b>冰冻</b><small></small></button>
-      <button id="skill-bomb" type="button" class="skill" hidden><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.500h8M9 2.500v4h6v-4M9 6.500c-2.500 2-3.500 4.500-3.500 7.500 0 3.500 3 6 6.500 7.500 3.500-1.500 6.500-4 6.500-7.500 0-3-1-5.500-3.500-7.500M6 12h12"/></svg><em></em></span><b>投弹</b><small></small></button>
-      <button id="skill-ray" type="button" class="skill" hidden><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M8.500 3v13M15.500 3v13M12 5v14M3.500 20.500h17M5 14.500l-2 3M19 14.500l2 3"/></svg><em></em></span><b>射线</b><small></small></button>
-      <button id="barrier" type="button" class="skill"><span class="ico"><canvas width="128" height="128"></canvas><em></em></span><b>路障</b><small></small></button>
-      <button id="stash" type="button" class="skill none" hidden><span class="ico"><canvas width="128" height="128"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v7h16v-7M12 4v10M8 10.500l4 4 4-4"/></svg></span><b>暂存</b><small></small></button>
-    </aside>
-
-    <aside id="queue">
-      <div class="deal"><i id="deal"></i></div>
-      <div id="slots"></div>
-    </aside>
-
     <div id="stage">
       <div id="next" hidden><p>下一波<b id="next-name"></b></p><div id="next-foes"></div><button id="next-go" type="button"><b>立刻开战</b><small id="next-bonus"></small></button></div>
-      <div id="comms" role="status"><span class="xian" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><p><b>弦</b><span id="comms-text"></span></p></div>
       <p id="toast" role="status"></p>
     </div>
+
+    <footer id="dock">
+      <div id="skills" role="group" aria-label="技能">
+        <button id="skill-move" type="button" class="tile skill"><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>挪动</b><kbd aria-hidden="true"></kbd></button>
+        <button id="skill-freeze" type="button" class="tile skill"><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>冰冻</b><kbd aria-hidden="true"></kbd></button>
+        <button id="skill-bomb" type="button" class="tile skill" hidden><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>投弹</b><kbd aria-hidden="true"></kbd></button>
+        <button id="skill-ray" type="button" class="tile skill" hidden><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>射线</b><kbd aria-hidden="true"></kbd></button>
+        <button id="barrier" type="button" class="tile skill"><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>路障</b><kbd aria-hidden="true"></kbd></button>
+        <button id="stash" type="button" class="tile skill none" hidden><canvas width="192" height="192" aria-hidden="true"></canvas><em></em><b>暂存</b><kbd aria-hidden="true"></kbd></button>
+      </div>
+      <div id="queue" role="group" aria-label="空投队列"><div id="slots"></div></div>
+    </footer>
   </div>
 
   <section class="overlay" id="menu">
     <h1 aria-label="Overstack"><svg viewBox="0 0 504 76" aria-hidden="true">
-      <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="76"><stop offset="0" stop-color="#fff"/><stop offset=".52" stop-color="#d3e6e6"/><stop offset=".54" stop-color="#7fc9c9"/><stop offset="1" stop-color="#2f8387"/></linearGradient>
+      <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="76"><stop offset="0" stop-color="#fff"/><stop offset=".52" stop-color="#e3ebff"/><stop offset=".54" stop-color="#86c8ff"/><stop offset="1" stop-color="#5a5ee8"/></linearGradient>
       <mask id="slit" maskUnits="userSpaceOnUse" x="-4" y="0" width="512" height="76"><path fill="#fff" d="M-4 0H512V76H-4z"/><path stroke="#000" stroke-width="2.2" d="M-4 25.500H512M-4 51.500H512"/></mask></defs>
       <g mask="url(#slit)" fill="none" stroke="url(#ink)" stroke-width="12" stroke-miterlimit="4"><path transform="translate(8 8)" d="M10 0H30L40 10V50L30 60H10L0 50V10Z"/><path transform="translate(64 8)" d="M0 0V28L20 60L40 28V0"/><path transform="translate(120 8)" d="M40 0H0V60H40M0 30H31"/><path transform="translate(176 8)" d="M0 60V0H30L40 10V25L32 34H0M22 34L40 60"/><path transform="translate(232 8)" d="M40 0H10L0 10V22L8 30H32L40 38V50L30 60H0"/><path transform="translate(288 8)" d="M-2 0H42M20 0V60"/><path transform="translate(344 8)" d="M0 60V18L18 0H22L40 18V60M0 40H40"/><path transform="translate(400 8)" d="M40 0H10L0 10V50L10 60H40"/><path transform="translate(456 8)" d="M0 0V60M40 0L12 30H0M12 30L40 60"/></g></svg></h1>
     <p class="sub">从七号锚地，一路守到巢心</p>
@@ -155,8 +152,8 @@
       <div class="opts">
       <label class="opt"><span><b>抽牌发放</b><small>每种各一块为一包，打乱后发</small></span><input type="checkbox" role="switch" id="set-bag"></label>
       <label class="opt"><span><b>砸怪</b><small>方块落下时伤害落点的敌人</small></span><input type="checkbox" role="switch" id="set-smash"></label>
-      <label class="opt"><span><b>暂存格</b><small>左侧多一格，可存 1 个方块</small></span><input type="checkbox" role="switch" id="set-stash"></label>
-      <label class="opt"><span><b>救场机制</b><small>保底、补给、最后防线</small></span><input type="checkbox" role="switch" id="set-rescue"></label>
+      <label class="opt"><span><b>暂存格</b><small>技能栏多一格，可存 1 个方块</small></span><input type="checkbox" role="switch" id="set-stash"></label>
+      <label class="opt"><span><b>简单模式</b><small>基地半血时推回敌人一次，连输敌人会变弱</small></span><input type="checkbox" role="switch" id="set-easy"></label>
       </div>
       <label class="opt"><span><b>音乐</b><small>关掉只留音效</small></span><input type="checkbox" role="switch" id="set-music"></label>
       <label class="opt"><span><b>全部解锁</b><small>所有关卡和模块直接开放，不影响进度</small></span><input type="checkbox" role="switch" id="set-all"></label>
@@ -214,6 +211,7 @@
 <script src="src/art/tiles.js"></script>
 <script src="src/art/blocks.js"></script>
 <script src="src/art/arms.js"></script>
+<script src="src/art/icons.js"></script>
 <script src="src/art/scene.js"></script>
 <script src="src/render.js"></script>
 <script src="src/music.js"></script>

@@ -7,8 +7,8 @@ var Game = (() => {
 
   class Game {
     /**
-     * settings: { bag, smash, stash, rescue, loadout: [模块 id], stage: 第几关, cleared: 已通几关（决定技能，不填按 stage 算）, upgrades: { 模块 id: 强化几次 },
-     *             retries: 这一关已经连输几次（决定失败支援） }
+     * settings: { bag, smash, stash, easy, loadout: [模块 id], stage: 第几关, cleared: 已通几关（决定技能，不填按 stage 算）, upgrades: { 模块 id: 强化几次 },
+     *             retries: 这一关已经连输几次（简单模式的失败支援用） }
      * rng: 返回 [0,1) 的函数，测试时可换成固定序列
      */
     constructor(config, settings = {}, rng = Math.random) {
@@ -60,6 +60,7 @@ var Game = (() => {
         intercepted: 0,                    // 拦下的敌弹
         merges: {},                        // 每一档各合成了几次：{ 3: n, 4: n, 5: n }
         maxLevel: 0,
+        kills: 0,                          // 打死的敌人
         lost: 0,                           // 被打掉的模块，路障不算
         lastStandAt: null,                 // 最后防线在第几秒触发
         maxChain: 0,
@@ -70,10 +71,10 @@ var Game = (() => {
       for (let i = 0; i < config.queue.initial; i++) this._deal();
     }
 
-    /** 同一关连输几次后，敌人血量和伤害的倍率；关掉救场机制就没有 */
-    static ease(config, { rescue, retries = 0 }) {
-      const { step, max } = config.rescue.retry;
-      return rescue ? 1 - step * Math.min(max, Math.max(0, Math.floor(retries) || 0)) : 1;
+    /** 同一关连输几次后，敌人血量和伤害的倍率；只在简单模式里有 */
+    static ease(config, { easy, retries = 0 }) {
+      const { step, max } = config.easy.retry;
+      return easy ? 1 - step * Math.min(max, Math.max(0, Math.floor(retries) || 0)) : 1;
     }
 
     /** 通了 cleared 关之后能用的模块 */
@@ -274,8 +275,7 @@ var Game = (() => {
 
     /** 保底：等得最久的「想凑的种类」如果等够了，下一块就发它 */
     _pityType() {
-      if (!this.settings.rescue) return null;
-      const { pityWait, pityWaitNoAttack } = this.cfg.rescue;
+      const { pityWait, pityWaitNoAttack } = this.cfg.queue;
       const isAttack = (id) => this._isAttack(id);
       const desperate = this.phase !== 'prep' && !this.hasAttackers();
       const due = this.wantedTypes().filter((id) => (this.waiting[id] || 0) >= (desperate && isAttack(id) ? pityWaitNoAttack : pityWait));
@@ -462,7 +462,7 @@ var Game = (() => {
         if (!e.dead && !e.latched && e.x - e.radius <= 0) {
           e.dead = true;
           this.baseHp = Math.max(0, this.baseHp - e.toll);
-          this.events.push({ type: 'baseHit', y: e.y });
+          this.events.push({ type: 'baseHit', y: e.y, toll: e.toll });
           if (this._lastStand()) return;
         }
       }
@@ -773,10 +773,10 @@ var Game = (() => {
       return false;
     }
 
-    /** 最后防线：每局一次，把局面从「马上要输」拉回「还能救」 */
+    /** 最后防线：每局一次，推回敌人、削血、补满队列。只在简单模式里有 */
     _lastStand() {
-      const { hpRatio, pushBack, stun, cut } = this.cfg.rescue.lastStand;
-      if (!this.settings.rescue || this.lastStandUsed || this.baseHp <= 0 || this.baseHp > this.cfg.base.hp * hpRatio) return false;
+      const { hpRatio, pushBack, stun, cut } = this.cfg.easy.lastStand;
+      if (!this.settings.easy || this.lastStandUsed || this.baseHp <= 0 || this.baseHp > this.cfg.base.hp * hpRatio) return false;
       this.lastStandUsed = true;
       this.stats.lastStandAt = this.time;
       const front = this._wallFrom(this.board.cols - 1);
@@ -839,7 +839,7 @@ var Game = (() => {
       if (b.hp > 0) return;
       this.board.remove(col, row);
       if (!this.typeById[b.type].special) this.stats.lost++;
-      if (this.settings.rescue && !this.queueFull) this.dealTimer -= this.cfg.rescue.supplyPerLoss;
+      if (this.settings.easy && !this.queueFull) this.dealTimer -= this.cfg.easy.supplyPerLoss;
       this.events.push({ type: 'blockBreak', col, row, block: b });
     }
 
@@ -859,6 +859,7 @@ var Game = (() => {
       e.hurt = 0.12;
       if (e.hp > 0) return;
       e.dead = true;
+      this.stats.kills++;
       this.events.push({ type: 'kill', x: e.x, y: e.y, kind: e.kind, elite: e.elite });
       if (e.boss) this.events.push({ type: 'bossDown', x: e.x, y: e.y });
       for (let i = 0; split && i < split.count; i++) this.newborn.push(this._makeEnemy(split.kind, e.x + i * 0.35));

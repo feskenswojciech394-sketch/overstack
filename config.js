@@ -24,6 +24,9 @@ var CONFIG = {
     initial: 4,           // 开局自带
     prepInterval: 2.1,    // 准备阶段每隔几秒来一块
     battleInterval: 3,    // 进攻阶段每隔几秒来一块
+    // 保底：差一块就能合成的种类，最多白等几块就一定发。场上一个能输出的都没有时，等得更短
+    pityWait: 3,
+    pityWaitNoAttack: 1,
   },
 
   timing: {
@@ -55,12 +58,9 @@ var CONFIG = {
   ],
 
   /*
-   * 「总觉得还能救」的几条机制，对应设置里的「救场机制」开关（默认开）。
+   * 简单模式：设置里的开关，默认关。平时没有这些照顾，守不住就是守不住。
    */
-  rescue: {
-    // 保底：差一块就能合成的种类，最多白等几块就一定发给你
-    pityWait: 3,
-    pityWaitNoAttack: 1,      // 场上一个能输出的方块都没有时，等得更短
+  easy: {
     // 补给：每被打掉一个方块，下一块提前几秒到
     supplyPerLoss: 1.8,
     // 最后防线：基地血量第一次跌到这个比例，把敌人全推回墙外、
@@ -71,7 +71,7 @@ var CONFIG = {
   },
 
   // 设置面板的默认值
-  defaults: { music: true, bag: false, smash: false, stash: false, rescue: true },
+  defaults: { music: true, bag: false, smash: false, stash: false, easy: false },
 
   // 编队：出战前从已解锁的模块里选几种，队列只发选中的。
   // 带得少容易凑齐，带得多能应付的情况多。路障不占名额
@@ -104,7 +104,7 @@ var CONFIG = {
    *   拦截    敌弹          自动击落酸液和孢子弹；没有敌弹时打最近的敌人，伤害低
    *   电磁    护膜和围攻    不扣血；清掉一片敌人的护膜，并让它们瘫痪一小会儿，瘫痪时多受伤害
    *   无人机  顾不过来      自己追着敌人打，空地通吃，几级就几架
-   *   路障    挡            不进随机队列，左侧自己攒
+   *   路障    挡            不进随机队列，左下角自己攒
    *
    * hp 是未激活时的血量；cooldown/damage/amount/range 是 1 级时的数值，等级倍率见上面的 levels。
    * base 是维修块没活干时，每次给基地补几点血。
@@ -185,100 +185,100 @@ var CONFIG = {
       id: 'anchor', name: '七号锚地', gives: ['laser', 'plasma', 'repair'], skill: 'bomb', // 教学：只有三种，最容易凑齐
       waves: [
         { name: '先头', enemies: { ground: 9, jelly: 3 }, duration: 14, bursts: 2, hpMul: 1.8 },
-        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 6 },
-        { name: '空袭', enemies: { jelly: 30 }, duration: 18, bursts: 3, hpMul: 9 },
-        { name: '奔袭', enemies: { ground: 27, 'ground+': 3, runner: 24 }, duration: 20, bursts: 2, hpMul: 11 },
-        { name: '合围', enemies: { ground: 30, 'ground+': 3, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 10.8 },
+        { name: '地面潮', enemies: { ground: 34 }, duration: 17, bursts: 2, hpMul: 4.7 },
+        { name: '空袭', enemies: { jelly: 29 }, duration: 18, bursts: 3, hpMul: 6.9 },
+        { name: '奔袭', enemies: { ground: 27, 'ground+': 3, runner: 24 }, duration: 20, bursts: 2, hpMul: 8.7 },
+        { name: '合围', enemies: { ground: 30, 'ground+': 3, jelly: 20, runner: 17 }, duration: 24, bursts: 3, hpMul: 8.5 },
       ],
     },
     {
       id: 'scree', name: '碎岩坡', gives: ['mine'], // 会自爆的甲虫：一只也别放到墙边
       waves: [
         { name: '先头', enemies: { ground: 10, runner: 4 }, duration: 14, bursts: 2, hpMul: 1.8 },
-        { name: '爆破队', enemies: { ground: 22, popper: 11 }, duration: 17, bursts: 2, hpMul: 7.3 },
-        { name: '空袭', enemies: { jelly: 32 }, duration: 18, bursts: 3, hpMul: 10.9 },
-        { name: '孢体群', enemies: { ground: 25, splitter: 11, popper: 11 }, duration: 21, bursts: 2, hpMul: 12.7 },
-        { name: '合围', enemies: { ground: 29, jelly: 14, popper: 14, runner: 14 }, duration: 24, bursts: 3, hpMul: 12.1 },
+        { name: '爆破队', enemies: { ground: 22, popper: 11 }, duration: 17, bursts: 2, hpMul: 6.9 },
+        { name: '空袭', enemies: { jelly: 25 }, duration: 18, bursts: 3, hpMul: 8.1 },
+        { name: '孢体群', enemies: { ground: 25, splitter: 11, popper: 11 }, duration: 21, bursts: 2, hpMul: 12 },
+        { name: '合围', enemies: { ground: 29, jelly: 14, popper: 14, runner: 14 }, duration: 24, bursts: 3, hpMul: 11.4 },
       ],
     },
     {
       id: 'mire', name: '黏沼', gives: ['flak'], // 黏液：粘住的方块几秒不能用、不能合
       waves: [
         { name: '先头', enemies: { ground: 9, slime: 4 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '黏液潮', enemies: { slime: 23, ground: 9 }, duration: 17, bursts: 2, hpMul: 6.9 },
-        { name: '空袭', enemies: { jelly: 26, slime: 14, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 11 },
-        { name: '地面潮', enemies: { ground: 24, popper: 13, splitter: 4 }, duration: 21, bursts: 2, hpMul: 12.1 },
-        { name: '合围', enemies: { slime: 17, 'slime+': 6, jelly: 17, 'jelly+': 6, ground: 12, 'ground+': 4, popper: 9, brute: 2 }, duration: 24, bursts: 3, hpMul: 11.5 },
+        { name: '黏液潮', enemies: { slime: 23, ground: 9 }, duration: 17, bursts: 2, hpMul: 3.8 },
+        { name: '空袭', enemies: { jelly: 25, slime: 14, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 6 },
+        { name: '地面潮', enemies: { ground: 24, popper: 13, splitter: 4 }, duration: 21, bursts: 2, hpMul: 6.7 },
+        { name: '合围', enemies: { slime: 17, 'slime+': 6, jelly: 17, 'jelly+': 6, ground: 12, 'ground+': 4, popper: 9, brute: 2 }, duration: 24, bursts: 3, hpMul: 6.4 },
       ],
     },
     {
       id: 'quarry', name: '裂石场', gives: ['gauss'], // 重甲
       waves: [
         { name: '先头', enemies: { ground: 10, jelly: 3 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '巨兽', enemies: { brute: 2, ground: 29 }, duration: 17, bursts: 2, hpMul: 6 },
-        { name: '空袭', enemies: { jelly: 33, slime: 24 }, duration: 19, bursts: 3, hpMul: 9.5 },
-        { name: '重甲队', enemies: { brute: 7, splitter: 14 }, duration: 21, bursts: 2, hpMul: 10.5 },
-        { name: '合围', enemies: { ground: 33, jelly: 19, brute: 5, popper: 14, 'ground+': 5 }, duration: 24, bursts: 3, hpMul: 10 },
+        { name: '巨兽', enemies: { brute: 2, ground: 29 }, duration: 17, bursts: 2, hpMul: 5.7 },
+        { name: '空袭', enemies: { jelly: 28, slime: 20 }, duration: 19, bursts: 3, hpMul: 7.5 },
+        { name: '重甲队', enemies: { brute: 7, splitter: 14 }, duration: 21, bursts: 2, hpMul: 9.9 },
+        { name: '合围', enemies: { ground: 33, jelly: 19, brute: 5, popper: 14, 'ground+': 5 }, duration: 24, bursts: 3, hpMul: 9.4 },
       ],
     },
     {
       id: 'spire', name: '酸雾林', gives: ['guard'], // 远程：隔着墙吐酸、从头顶投弹
       waves: [
         { name: '先头', enemies: { ground: 10, spitter: 2 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '远程压制', enemies: { spitter: 19 }, duration: 17, bursts: 2, hpMul: 6.6 },
-        { name: '空袭', enemies: { bomber: 8, jelly: 25 }, duration: 19, bursts: 2, hpMul: 10.5 },
-        { name: '远程压制', enemies: { spitter: 21, ground: 21, runner: 17 }, duration: 21, bursts: 2, hpMul: 12.7 },
-        { name: '合围', enemies: { ground: 25, spitter: 17, bomber: 8, slime: 17, brute: 4 }, duration: 24, bursts: 3, hpMul: 11 },
+        { name: '远程压制', enemies: { spitter: 19 }, duration: 17, bursts: 2, hpMul: 5.8 },
+        { name: '空袭', enemies: { bomber: 8, jelly: 24 }, duration: 19, bursts: 2, hpMul: 9 },
+        { name: '远程压制', enemies: { spitter: 21, ground: 21, runner: 17 }, duration: 21, bursts: 2, hpMul: 11.2 },
+        { name: '合围', enemies: { ground: 25, spitter: 17, bomber: 8, slime: 17, brute: 4 }, duration: 24, bursts: 3, hpMul: 9.7 },
       ],
     },
     {
       id: 'gallery', name: '结膜回廊', gives: ['emp'], // 护膜：不破膜就打不动
       waves: [
         { name: '先头', enemies: { ground: 10, warden: 1 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '护膜队', enemies: { ground: 35, warden: 5 }, duration: 17, bursts: 2, hpMul: 5.7 },
-        { name: '空袭', enemies: { jelly: 30, slime: 20, bomber: 10 }, duration: 19, bursts: 2, hpMul: 9.5 },
-        { name: '重甲队', enemies: { 'ground+': 5, ground: 20, brute: 2, warden: 5, spitter: 10 }, duration: 21, bursts: 2, hpMul: 10.5 },
-        { name: '合围', enemies: { ground: 35, 'ground+': 2, jelly: 28, splitter: 10, warden: 5 }, duration: 24, bursts: 3, hpMul: 9.5 },
+        { name: '护膜队', enemies: { ground: 35, warden: 5 }, duration: 17, bursts: 2, hpMul: 6 },
+        { name: '空袭', enemies: { jelly: 21, slime: 14, bomber: 7 }, duration: 19, bursts: 2, hpMul: 7 },
+        { name: '重甲队', enemies: { 'ground+': 5, ground: 20, brute: 2, warden: 5, spitter: 10 }, duration: 21, bursts: 2, hpMul: 11 },
+        { name: '合围', enemies: { ground: 35, 'ground+': 2, jelly: 28, splitter: 10, warden: 5 }, duration: 24, bursts: 3, hpMul: 9.9 },
       ],
     },
     {
       id: 'roost', name: '噬光穹顶', gives: [], skill: 'ray', // 绕过墙直接叮后排的飞虱
       waves: [
         { name: '先头', enemies: { ground: 8, leech: 2 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '虫群', enemies: { leech: 17, ground: 17 }, duration: 17, bursts: 2, hpMul: 6.2 },
-        { name: '地面潮', enemies: { ground: 38, popper: 17, runner: 17 }, duration: 20, bursts: 2, hpMul: 9.7 },
-        { name: '虫群', enemies: { leech: 21, bomber: 8 }, duration: 21, bursts: 2, hpMul: 11.3 },
-        { name: '合围', enemies: { 'ground+': 8, ground: 21, leech: 15, spitter: 13, slime: 13 }, duration: 24, bursts: 3, hpMul: 10.3 },
+        { name: '虫群', enemies: { leech: 17, ground: 17 }, duration: 17, bursts: 2, hpMul: 4.8 },
+        { name: '地面潮', enemies: { ground: 38, popper: 17, runner: 17 }, duration: 20, bursts: 2, hpMul: 7.6 },
+        { name: '虫群', enemies: { leech: 21, bomber: 8 }, duration: 21, bursts: 2, hpMul: 8.8 },
+        { name: '合围', enemies: { 'ground+': 8, ground: 21, leech: 15, spitter: 13, slime: 13 }, duration: 24, bursts: 3, hpMul: 8 },
       ],
     },
     {
       id: 'drift', name: '浮囊海', gives: ['drone'], // 停在远处放追踪弹
       waves: [
         { name: '先头', enemies: { ground: 8, floater: 1 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '导弹雨', enemies: { floater: 10, ground: 21 }, duration: 18, bursts: 2, hpMul: 6.7 },
-        { name: '空袭', enemies: { jelly: 36, slime: 21, leech: 10 }, duration: 20, bursts: 2, hpMul: 10.9 },
-        { name: '重甲队', enemies: { brute: 10, floater: 8, warden: 5 }, duration: 21, bursts: 2, hpMul: 12.1 },
-        { name: '合围', enemies: { ground: 31, floater: 10, 'jelly+': 10, popper: 16, spitter: 13 }, duration: 25, bursts: 3, hpMul: 10.9 },
+        { name: '导弹雨', enemies: { floater: 10, ground: 21 }, duration: 18, bursts: 2, hpMul: 5.8 },
+        { name: '空袭', enemies: { jelly: 31, slime: 18, leech: 9 }, duration: 20, bursts: 2, hpMul: 8.1 },
+        { name: '重甲队', enemies: { brute: 10, floater: 8, warden: 5 }, duration: 21, bursts: 2, hpMul: 10.4 },
+        { name: '合围', enemies: { ground: 31, floater: 10, 'jelly+': 10, popper: 16, spitter: 13 }, duration: 25, bursts: 3, hpMul: 9.4 },
       ],
     },
     {
       id: 'pillars', name: '三瞳柱林', gives: [], // 三束光同时照三块
       waves: [
         { name: '先头', enemies: { ground: 8, runner: 6, spitter: 2 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '巨瞳', enemies: { tripod: 4, ground: 16 }, duration: 18, bursts: 2, hpMul: 6.8 },
-        { name: '空袭', enemies: { floater: 8, leech: 12, jelly: 16 }, duration: 20, bursts: 2, hpMul: 11.1 },
-        { name: '远程压制', enemies: { 'spitter+': 8, spitter: 12, warden: 4 }, duration: 21, bursts: 2, hpMul: 12.4 },
-        { name: '合围', enemies: { tripod: 6, ground: 20, popper: 16, slime: 16, leech: 8 }, duration: 25, bursts: 3, hpMul: 11.1 },
+        { name: '巨瞳', enemies: { tripod: 4, ground: 16 }, duration: 18, bursts: 2, hpMul: 4.5 },
+        { name: '空袭', enemies: { floater: 8, leech: 12, jelly: 16 }, duration: 20, bursts: 2, hpMul: 7.4 },
+        { name: '远程压制', enemies: { 'spitter+': 8, spitter: 12, warden: 4 }, duration: 21, bursts: 2, hpMul: 8.3 },
+        { name: '合围', enemies: { tripod: 6, ground: 20, popper: 16, slime: 16, leech: 8 }, duration: 25, bursts: 3, hpMul: 7.4 },
       ],
     },
     {
       id: 'heart', name: '巢心', gives: [], // 全都来，最后是巢主
       waves: [
         { name: '先头', enemies: { ground: 8, jelly: 5, spitter: 2 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '空袭', enemies: { jelly: 24, slime: 12, leech: 10, floater: 2 }, duration: 18, bursts: 2, hpMul: 6.1 },
-        { name: '重甲队', enemies: { brute: 6, tripod: 2, warden: 4, ground: 16 }, duration: 20, bursts: 2, hpMul: 9.8 },
-        { name: '虫群', enemies: { leech: 14, popper: 16, runner: 24, 'spitter+': 4 }, duration: 21, bursts: 2, hpMul: 11.5 },
-        { name: '巢主', enemies: { boss: 1, ground: 24, jelly: 20, popper: 8, warden: 2 }, duration: 24, bursts: 3, hpMul: 8.6 },
+        { name: '空袭', enemies: { jelly: 24, slime: 12, leech: 10, floater: 2 }, duration: 18, bursts: 2, hpMul: 5.1 },
+        { name: '重甲队', enemies: { brute: 6, tripod: 2, warden: 4, ground: 16 }, duration: 20, bursts: 2, hpMul: 8.2 },
+        { name: '虫群', enemies: { leech: 14, popper: 16, runner: 24, 'spitter+': 4 }, duration: 21, bursts: 2, hpMul: 9.7 },
+        { name: '巢主', enemies: { boss: 1, ground: 24, jelly: 20, popper: 8, warden: 2 }, duration: 24, bursts: 3, hpMul: 7.2 },
       ],
     },
   ],

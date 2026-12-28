@@ -30,8 +30,8 @@ function enemy(g, kind, x, extra = {}) {
   return e;
 }
 
-test('设置默认：三个玩法开关全关，救场机制开', () => {
-  assert.deepEqual(make().settings, { music: true, bag: false, smash: false, stash: false, rescue: true, loadout: ['laser', 'plasma', 'repair'], stage: 0, upgrades: {} });
+test('设置默认：玩法开关和简单模式全关', () => {
+  assert.deepEqual(make().settings, { music: true, bag: false, smash: false, stash: false, easy: false, loadout: ['laser', 'plasma', 'repair'], stage: 0, upgrades: {} });
 });
 
 test('抽牌：每包里编队的几种各一块', () => {
@@ -129,7 +129,7 @@ test('地面怪：停下啃，啃穿后继续前进', () => {
 });
 
 test('地面怪啃掉底部的方块可以触发合成', () => {
-  const g = make({ rescue: false });
+  const g = make();
   put(g, 5, 'repair'); put(g, 5, 'laser');
   put(g, 3, 'laser'); put(g, 4, 'laser');
   g.board.get(5, 0).hp = 1;
@@ -229,7 +229,7 @@ test('砸怪：开关决定落块是否伤敌', () => {
 });
 
 test('「最久没等到」：只在差一块能合成且手里没有时计数', () => {
-  const g = make({ rescue: false });
+  const g = make();
   g.queue = [];
   g._trackDrought('repair');
   assert.equal(g.stats.drought.count, 0, '没有想凑的种类');
@@ -294,7 +294,7 @@ test('路障：自己攒，不进随机队列，投下就是 1 级', () => {
 
 test('路障扛得住：同一群怪啃，撑的时间是普通灰块的三倍以上；三块相连会升级', () => {
   const survive = (type, level) => {
-    const g = make({ rescue: false });
+    const g = make();
     const b = put(g, 6, type, level);
     for (let i = 0; i < 6; i++) enemy(g, 'ground', 8);
     let t = 0;
@@ -368,7 +368,7 @@ test('双生孢体死后变成 2 只疾足幼体，且不吃到同一次伤害',
 });
 
 test('蚀酸炮体隔着几格停下，射程内随便挑一块打，墙后也躲不掉；边打边逼近', () => {
-  const g = make({ rescue: false });
+  const g = make();
   const blocks = [3, 4, 5].flatMap((c) => [put(g, c, 'laser'), put(g, c, 'plasma')]);
   const wall = put(g, 6, 'barrier', 1);
   for (const b of [...blocks, wall]) b.hp = b.maxHp = 1e6;
@@ -413,7 +413,7 @@ test('每波预告没见过的敌人；前面关卡见过的不再预告；全�
 });
 
 test('保底：差一块能合成的种类最多白等 3 块，没有输出时只等 1 块', () => {
-  for (const [phase, wait] of [['prep', CONFIG.rescue.pityWait], ['wave', CONFIG.rescue.pityWaitNoAttack]]) {
+  for (const [phase, wait] of [['prep', CONFIG.queue.pityWait], ['wave', CONFIG.queue.pityWaitNoAttack]]) {
     const g = make();
     g.rng = () => 0.99; // 纯随机的话永远是维修
     g.phase = phase;
@@ -424,19 +424,19 @@ test('保底：差一块能合成的种类最多白等 3 块，没有输出时�
   }
 });
 
-test('补给：方块被打掉，下一块更快到；关掉救场则不变', () => {
-  for (const rescue of [true, false]) {
-    const g = make({ rescue });
+test('简单模式的补给：方块被打掉，下一块更快到；平时不变', () => {
+  for (const easy of [true, false]) {
+    const g = make({ easy });
     put(g, 5, 'laser').hp = 1;
     const before = g.dealTimer;
     g._damageBlock(5, 0, 10);
-    assert.equal(g.dealTimer, before - (rescue ? CONFIG.rescue.supplyPerLoss : 0));
+    assert.equal(g.dealTimer, before - (easy ? CONFIG.easy.supplyPerLoss : 0));
   }
 });
 
-test('失败支援：连输越多敌人越弱，有上限，关掉救场就没有', () => {
-  const { step: cut, max } = CONFIG.rescue.retry;
-  const foe = (settings) => { const g = make(settings); return { hp: enemy(g, 'brute', 8).hp, harm: g._enrage() }; };
+test('简单模式的失败支援：连输越多敌人越弱，有上限；平时输几次都一样', () => {
+  const { step: cut, max } = CONFIG.easy.retry;
+  const foe = (settings) => { const g = make({ easy: true, ...settings }); return { hp: enemy(g, 'brute', 8).hp, harm: g._enrage() }; };
   const full = foe({});
   assert.equal(full.harm, 1);
   const two = foe({ retries: 2 });
@@ -444,11 +444,14 @@ test('失败支援：连输越多敌人越弱，有上限，关掉救场就没�
   assert.equal(two.harm, 1 - cut * 2);
   assert.deepEqual(foe({ retries: 99 }), foe({ retries: max }));
   assert.deepEqual(foe({ retries: 'x' }), full);
-  assert.deepEqual(foe({ retries: 3, rescue: false }), full);
+  assert.deepEqual(foe({ retries: 3, easy: false }), full);
 });
 
-test('最后防线：基地跌到一半时推回敌人、削血、补满队列，每局只有一次', () => {
-  const g = make();
+test('最后防线：基地跌到一半时推回敌人、削血、补满队列，每局只有一次；平时没有', () => {
+  const hard = make();
+  hard.baseHp = 1;
+  assert.equal(hard._lastStand(), false);
+  const g = make({ easy: true });
   put(g, 6, 'laser');
   const near = enemy(g, 'jelly', 0.35, { row: 5 });
   const mid = enemy(g, 'ground', 3);
@@ -903,7 +906,7 @@ test('黏囊水母：粘住的方块不开火、不合成，预览也不算它�
 });
 
 test('噬能飞虱：绕过路障叮后面的模块，吸多少回多少；各叮各的；方块没了换一块', () => {
-  const g = make({ rescue: false });
+  const g = make();
   tough(put(g, 7, 'barrier', 1));
   const [a, b] = [5, 4].map((c) => tough(put(g, c, 'laser')));
   const bugs = [0, 1].map(() => enemy(g, 'leech', 9, { row: 3, hp: 5 }));
@@ -1058,7 +1061,7 @@ test('电磁对巢主一次只削一部分护膜，削完才破；别的敌人�
 });
 
 test('几个电磁轮流电，巢主照样能出手和逼近，不会被锁死', () => {
-  const g = make({ rescue: false });
+  const g = make();
   tough(put(g, 7, 'barrier', 1));
   for (const c of [5, 6]) for (let i = 0; i < 3; i++) tough(put(g, c, 'emp', 1));
   const e = enemy(g, 'boss', 10.8);
@@ -1070,7 +1073,7 @@ test('几个电磁轮流电，巢主照样能出手和逼近，不会被锁死',
 });
 
 test('最后防线会打断蓄力、光束、叮吸和俯冲', () => {
-  const g = make();
+  const g = make({ easy: true });
   tough(put(g, 3, 'laser'));
   const foes = ['tripod', 'leech', 'jelly', 'floater', 'popper', 'boss'].map((k) => enemy(g, k, 6));
   for (const e of foes) Object.assign(e, { charge: 0.5, rays: [{ x: 1, y: 1 }], aims: [{ x: 1, y: 1 }], rayLeft: 1, latched: {}, diving: true, hits: 3, prey: 1 });
@@ -1081,7 +1084,7 @@ test('最后防线会打断蓄力、光束、叮吸和俯冲', () => {
 
 test('每种敌人对着不还手的方块，最后都会闯进基地或把方块打没，不会僵住', () => {
   for (const kind of Object.keys(CONFIG.enemies)) {
-    const g = make({ rescue: false });
+    const g = make();
     for (const c of [3, 4, 5]) { put(g, c, 'laser'); put(g, c, 'plasma'); }
     g.baseHp = 1e6;
     g.toSpawn = [];

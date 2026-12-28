@@ -1507,6 +1507,7 @@ var Scene = (() => {
   // 单位是格：x 向右、0 在场地左缘；y 向上为负、0 在地面
 
   const CORE = { x: -1.12, y: -1.98, r: 0.4 };
+  const VITALS_Y = -2.86; // 血条在反应堆正上方，单位是格
   const BREACH = [ // 裂口：位置、大小、出现的血量、火焰强度
     { x: -0.3, y: -1.75, r: 0.27, at: 0.84, fire: 0.5, seed: 1 },
     { x: -1.72, y: -3.02, r: 0.34, at: 0.64, fire: 0.85, seed: 2 },
@@ -1997,15 +1998,14 @@ var Scene = (() => {
   }
 
   function paintReactor(ctx, t, hp, crit, st, px, dead) {
-    const rgb = crit > 0.5 ? '255,78,52' : CYAN;
-    const hot = crit > 0.5 ? '255,226,196' : '236,255,255';
-    // 外圈 20 段刻度就是血量，从正上方顺时针
-    const N = 20;
-    const step = TAU / N;
-    for (let i = 0; i < N; i++) {
-      const a = -Math.PI / 2 + i * step + 0.045;
-      const f = clamp(hp * N - i);
-      arc(ctx, 0.585, a, a + step - 0.09, Math.max(0.06, 2 * px), f > 0 ? `rgba(${rgb},${0.35 + 0.65 * f})` : 'rgba(80,110,118,.28)');
+    const warn = hp <= 0.6;
+    const rgb = crit > 0.5 ? '255,78,52' : warn ? AMBER : CYAN;
+    const hot = crit > 0.5 ? '255,226,196' : warn ? '255,244,214' : '236,255,255';
+    // 外圈刻度跟着血量一格格熄灭
+    for (let i = 0; i < 20; i++) {
+      const a = -Math.PI / 2 + (i * TAU) / 20 + 0.045;
+      const f = clamp(hp * 20 - i);
+      arc(ctx, 0.585, a, a + TAU / 20 - 0.09, Math.max(0.06, 2 * px), f > 0 ? `rgba(${rgb},${0.35 + 0.65 * f})` : 'rgba(84,96,140,.3)');
     }
     const flicker = crit ? 0.72 + 0.28 * Math.sin(t * 17) * Math.sin(t * 6.3) : 1;
     const power = dead ? 0.03 : (0.38 + hp * 0.62) * flicker * (0.92 + 0.08 * Math.sin(t * 2.4));
@@ -2049,21 +2049,43 @@ var Scene = (() => {
       }
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      const a = -Math.PI / 2 + clamp(st.lastStandRatio === undefined ? 0.5 : st.lastStandRatio) * TAU;
-      ctx.save();
-      ctx.translate(CORE.x, CORE.y); ctx.rotate(a);
-      ctx.fillStyle = '#eaffff';
-      ctx.beginPath(); ctx.moveTo(0.63, 0); ctx.lineTo(0.8, -0.085); ctx.lineTo(0.8, 0.085); ctx.fill();
-      ctx.restore();
     }
   }
 
   function drawBase(ctx, t, st) {
     if (!B) return;
     ctx.save();
-    ctx.translate(B.fieldX, B.groundY);
+    const jolt = (st && st.jolt) || 0;
+    ctx.translate(B.fieldX - jolt * jolt * 0.09 * B.s, B.groundY);
     ctx.scale(B.s, B.s);
     paintBase(ctx, B.base, t, st || {});
+    ctx.restore();
+  }
+
+  /**
+   * 基地血量：贴在机身上的一条小血条，和方块的血条是一家。
+   * k 剩余比例，ghost 慢半拍的残影，hit 受击 1 → 0，pulse 告急时的脉动 0 → 1
+   */
+  function drawVitals(ctx, { k, ghost, hit, pulse }) {
+    if (!B || k <= 0) return;
+    const { s } = B;
+    const w = Math.round(1.05 * s);
+    const h = Math.max(4, Math.round(0.12 * s));
+    const x = Math.round(B.fieldX + CORE.x * s - w / 2);
+    const y = Math.round(B.groundY + VITALS_Y * s);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = hit > 0.4 ? '#ffffff' : '#06070f';
+    ctx.fillRect(x - 1.5, y - 1.5, w + 3, h + 3);
+    ctx.fillStyle = '#20253f';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y, w * ghost, h);
+    ctx.fillStyle = k > 0.6 ? '#59e36b' : k > 0.35 ? '#ffb52e' : pulse > 0.5 ? '#ff8a78' : '#ff4055';
+    ctx.fillRect(x, y, w * k, h);
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.fillRect(x, y, w * k, Math.max(1, h * 0.3));
     ctx.restore();
   }
 
@@ -2315,5 +2337,5 @@ var Scene = (() => {
     ctx.globalAlpha = 1;
   }
 
-  return { build, setStage, drawBack, drawHive, drawBase, drawFront, drawTitle };
+  return { build, setStage, drawBack, drawHive, drawBase, drawVitals, drawFront, drawTitle };
 })();

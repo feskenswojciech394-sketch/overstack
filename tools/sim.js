@@ -1,7 +1,7 @@
 /*
  * 平衡模拟：node tools/sim.js [每格局数，默认 12] [关卡，如 3 或 1,5,10，默认全部]
  * 让机器人用不同打法打每一关，出表。每格是 胜率/翻盘率：
- * 翻盘率 = 基地跌到一半以下之后还守住的比例，比胜率更能说明「还能救」。12 局误差约 ±14%，60 局约 ±6%。
+ * 翻盘率 = 基地跌到一半以下之后还守住的比例。12 局误差约 ±14%，60 局约 ±6%。
  */
 const { Worker, isMainThread, parentPort } = require('node:worker_threads');
 const CONFIG = require('../config.js');
@@ -32,7 +32,7 @@ const COLUMNS = [
   { name: '合理编队', stars: usual, bot: normal },
   { name: '慢手 2.5s', stars: (stage) => stage, bot: { delay: 2.5 } },
   { name: '乌龟流', loadout: () => CONFIG.loadout.initial, stars: usual, bot: { ...normal, style: 'turtle' } },
-  { name: '关救场', set: { rescue: false }, stars: usual, bot: normal },
+  { name: '简单模式', set: { easy: true }, stars: usual, bot: normal },
   { name: '从不强化', stars: () => 0, bot: normal },
   { name: '初始三种', loadout: () => CONFIG.loadout.initial, stars: usual, bot: normal },
   { name: '全部都带', loadout: (stage) => Game.modules(CONFIG, stage), stars: usual, bot: normal },

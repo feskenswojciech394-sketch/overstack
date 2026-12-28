@@ -9,7 +9,6 @@
   const STEP = 1 / 60;
 
   const LOW_HP = 0.35; // 基地血量低于这个比例时报警
-
   const el = (tag, props, ...kids) => {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...kids);
@@ -30,6 +29,8 @@
     bomb: { name: '投弹', color: '#ff9a3d', hint: '点一下要炸的地方' },
     ray: { name: '射线', color: '#7fd8ff', hint: '点一下要照的那一列' },
   };
+
+  const skillName = { move: '挪动', freeze: '冰冻', ...Object.fromEntries(Object.entries(SKILLS).map(([k, s]) => [k, s.name])) };
 
   let settings = loadSettings();
 
@@ -116,24 +117,24 @@
   let again = false;                 // 按下时这个按钮本来就选中，原地松手就是取消
   let aimCol = null;
   let pointer = null;                // 正在按住的指针 id
-  const slots = Array(CONFIG.queue.capacity).fill(null); // 从上到下，先来的在上面
+  const slots = Array(CONFIG.queue.capacity).fill(null); // 从左到右，先来的在左边
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const slotY = new Map(); // 每块滑到哪了，见 slideQueue
+  const slides = new Map(); // 每块滑到哪了，见 slideQueue
 
   // ---------- 设置 ----------
 
   function loadSettings() {
     try {
       const s = { ...CONFIG.defaults, ...JSON.parse(localStorage.getItem('overstack.settings') || '{}') };
-      return { music: s.music !== false, bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, rescue: !!s.rescue, all: !!s.all };
+      return { music: s.music !== false, bag: !!s.bag, smash: !!s.smash, stash: !!s.stash, easy: !!s.easy, all: !!s.all };
     } catch { return { ...CONFIG.defaults, all: false }; }
   }
   // 看过的内容只自动出现一次
   const seen = (key) => { try { return !!localStorage.getItem(`overstack.${key}`); } catch { return false; } };
   const markSeen = (key) => write(key, 1);
   function describe(s) {
-    const on = [s.bag && '抽牌发放', s.smash && '砸怪', s.stash && '暂存格'].filter(Boolean);
-    return `${STAGES[s.stage].name} · 编队 ${s.loadout.length} 种 · 救场${s.rescue ? '开' : '关'}${on.map((x) => ` · ${x}`).join('')}`;
+    const on = [s.easy && '简单模式', s.bag && '抽牌发放', s.smash && '砸怪', s.stash && '暂存格'].filter(Boolean);
+    return `${STAGES[s.stage].name} · 编队 ${s.loadout.length} 种${on.map((x) => ` · ${x}`).join('')}`;
   }
 
   let settingsBack = null; // 从哪个界面进来的，取消时回去
@@ -145,7 +146,7 @@
     $('set-music').checked = settings.music;
     $('set-smash').checked = settings.smash;
     $('set-stash').checked = settings.stash;
-    $('set-rescue').checked = settings.rescue;
+    $('set-easy').checked = settings.easy;
     $('set-all').checked = settings.all;
     $('settings-ok').textContent = '保存';
     $('settings-note').hidden = !(started && !game.over);
@@ -163,7 +164,7 @@
     settings = {
       music: $('set-music').checked,
       bag: $('set-bag').checked, smash: $('set-smash').checked, stash: $('set-stash').checked,
-      rescue: $('set-rescue').checked,
+      easy: $('set-easy').checked,
       all: $('set-all').checked,
     };
     write('settings', settings);
@@ -284,8 +285,8 @@
   // 模块或技能的名字、颜色和图标
   const nameOf = (id) => (typeById[id] || SKILLS[id]).name;
   const colorOf = (id) => (typeById[id] || SKILLS[id]).color;
-  const skillIcon = (name) => $(`skill-${name}`).querySelector('svg').cloneNode(true);
-  const giftIcon = (id, size) => (typeById[id] ? picture(size, (c) => Tiles.icon(c, id, 1)) : skillIcon(id));
+  const skillIcon = (name, size = 160) => picture(size, (c) => Icons.skill(c, name));
+  const giftIcon = (id, size) => (typeById[id] ? picture(size, (c) => Tiles.icon(c, id, 1)) : skillIcon(id, size));
   const starRow = (n) => el('span', { className: 'stars' }, ...[1, 2, 3].map((i) => el('i', { className: i <= n ? 'on' : '', textContent: '★' })));
 
   /** problem：操作没做成的原因，优先显示 */
@@ -479,7 +480,7 @@
     game = createGame();
     $('waves').replaceChildren(...game.waves.map(() => el('span', {}, el('i', {}))));
     cache.clear();
-    slotY.clear();
+    slides.clear();
     renderer.reset();
     selected = null;
     move = tool = null;
@@ -587,7 +588,7 @@
       ['放置数', s.placed], ['激活数', s.activated],
       ['继续升级', s.upgraded ? `${s.upgraded} 次，最高 ${s.maxLevel} 级` : '0 次'], ['最大连锁', s.maxChain],
       ...CONFIG.fall.merges.filter((m) => m.shield || m.up > 1).map((m) => [`${m.count} 合 1`, `${s.merges[m.count] || 0} 次`]),
-      ['最久没等到', drought], ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`],
+      ['最久没等到', drought], settings.easy ? ['最后防线', s.lastStandAt === null ? '没用到' : `${clock(s.lastStandAt)} 触发`] : ['消灭敌人', s.kills],
     ];
     $('result-stats').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v }))));
     const [head, field, total] = document.querySelectorAll('#result tr');
@@ -614,21 +615,29 @@
     app.style.width = `${w}px`;
     app.style.height = `${h}px`;
     app.style.setProperty('--vw', `${vw}px`);
-    app.style.setProperty('--side', `${Math.round(Math.min(108, Math.max(56, w * 0.083)))}px`);
-    app.style.setProperty('--head', `${h > 500 ? 48 : 40}px`);
     app.classList.toggle('slim', w < 720);
     app.classList.toggle('tight', w < 640);
     $('stash').hidden = !game.settings.stash;
     for (const name of ['bomb', 'ray']) $(`skill-${name}`).hidden = !game.skillOpen(name);
-    $('skills').classList.toggle('many', [...$('skills').children].filter((b) => !b.hidden).length > 4);
-    // 画布铺满，告诉渲染器四边各被面板占了多少
-    const skills = $('skills');
+    // 底下那条的格子：跟着屏幕高度走，窄屏上以全部放得下为准
+    const hud = getComputedStyle($('hud'));
+    const pad = (side) => parseFloat(hud[`padding${side}`]);
+    const inner = w - pad('Left') - pad('Right');
+    const shown = [...$('skills').children].filter((b) => !b.hidden);
+    shown.forEach((b, i) => { b.querySelector('kbd').textContent = i + 1; });
+    const count = shown.length + slots.length;
+    const gap = h > 560 ? 8 : 5;
+    const tile = Math.floor(Math.min(88, Math.max(44, h * 0.136), (inner - 14 - gap * count) / count));
+    const head = h > 560 ? 46 : 34;
+    app.style.setProperty('--tile', `${tile}px`);
+    app.style.setProperty('--gap', `${gap}px`);
+    app.style.setProperty('--head', `${head}px`);
+    // 画布铺满，场地避开刘海和底下那条；顶上几样浮在天空里，只让出一小条
     renderer.resize(w, h, Math.min(2, window.devicePixelRatio || 1), {
-      left: skills.offsetLeft + skills.offsetWidth,
-      right: w - $('queue').offsetLeft,
-      top: document.querySelector('header').offsetHeight,
-      bottom: parseFloat(getComputedStyle($('hud')).paddingBottom),
+      left: pad('Left') - 4, right: pad('Right') - 4,
+      top: pad('Top') + head * 0.62, bottom: pad('Bottom') + tile,
     });
+    app.style.setProperty('--field', `${Math.round(Math.max(renderer.fieldWidth, (tile + gap) * count + 60))}px`);
   }
   window.addEventListener('resize', layout);
   document.addEventListener('fullscreenchange', layout);
@@ -781,6 +790,7 @@
   const slotButtons = slots.map((_, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.className = 'tile slot';
     btn.append(el('canvas', { width: 192, height: 192 }), el('b', {}), el('em', { textContent: '可合成' })); // 首个子元素必须是画布
     const pick = () => {
       if (!running || slots[i] === null) return false;
@@ -798,6 +808,8 @@
 
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
+    // 键盘：1 到 6 对应底下从左到右的技能
+    if (running && /^[1-6]$/.test(e.key) && !e.repeat) { [...$('skills').children].filter((b) => !b.hidden)[e.key - 1]?.click(); return; }
     if (e.key !== 'Escape') return;
     if (!$('story').hidden) { endStory(); return; }
     if (!$('codex').hidden) { closeCodex(); return; }
@@ -837,7 +849,7 @@
     $('codex-skills').replaceChildren(...['move', 'freeze', 'bomb', 'ray'].map((name) => {
       const at = giver(name);
       return tint(el('li', {}, skillIcon(name), el('div', {},
-        el('b', { textContent: $(`skill-${name}`).querySelector('b').textContent }), at > 0 ? el('i', { textContent: `守住${STAGES[at - 1].name}后得到` }) : '',
+        el('b', { textContent: skillName[name] }), at > 0 ? el('i', { textContent: `守住${STAGES[at - 1].name}后得到` }) : '',
         el('p', { textContent: `${skills[name].role}。`, className: 'use' }), el('p', { textContent: /用$/.test(skills[name].use) ? skills[name].use : `适合对付${skills[name].use}` }))), SKILLS[name]?.color || '#5fe3e0');
     }));
     $('codex-blocks').replaceChildren(...CONFIG.blocks.map((t) => {
@@ -870,7 +882,7 @@
     $('brief-list').replaceChildren(...STORY.brief.map((r, i) => el('li', {},
       el('div', { className: 'pic' }, ...pics[i]), el('b', { textContent: text(r.title) }), el('p', { textContent: text(r.text) }))));
 
-    Tiles.icon($('barrier').querySelector('canvas'), 'barrier', 1);
+    for (const name of Icons.names) Icons.skill($(name === 'barrier' || name === 'stash' ? name : `skill-${name}`).querySelector('canvas'), name, true);
     document.querySelectorAll('[data-foe]').forEach((c) => Foes.icon(c, c.dataset.foe));
     document.querySelectorAll('.trio canvas').forEach((c) => Tiles.icon(c, a, 0));
     Tiles.icon(document.querySelector('.fused'), a, 2);
@@ -892,28 +904,28 @@
     }
   }
 
-  /** 队列像传送带：新块从最底下升上来，前面空了后面的往上顶。按钮跟着动，看到哪就点到哪 */
+  /** 新块从底下升进自己那格；前面用掉一块，后面的往左补。按钮跟着动，看到哪就点到哪 */
   function slideQueue(dt) {
     const ids = game.queue.map((q) => q.id);
-    for (const id of slotY.keys()) if (!ids.includes(id)) slotY.delete(id);
-    const pitch = slotButtons[1].offsetTop - slotButtons[0].offsetTop;
-    let above = -1;
+    for (const id of slides.keys()) if (!ids.includes(id)) slides.delete(id);
+    const pitch = slotButtons[1].offsetLeft - slotButtons[0].offsetLeft;
     slotButtons.forEach((btn, i) => {
-      let shown = 0;
+      let [x, y] = [0, 0];
       if (i < ids.length) {
-        const s = slotY.get(ids[i]) || { y: Math.max(slots.length, above + 1), to: null };
-        slotY.set(ids[i], s);
-        if (s.to !== i) Object.assign(s, { from: s.y, to: i, age: 0, time: 0.26 + Math.max(0, s.y - i) * 0.035 }); // 目标变了就从现在的位置接着走
+        const s = slides.get(ids[i]) || { x: i, y: 1, to: i, from: i, rise: 0, age: 0 };
+        slides.set(ids[i], s);
+        if (s.to !== i) Object.assign(s, { from: s.x, to: i, age: 0 }); // 目标变了就从现在的位置接着走
         s.age += dt;
-        const k = calm.matches ? 1 : Math.min(1, s.age / s.time);
-        const u = Math.min(1, k / 0.72);
+        s.rise += dt;
         // 前七成赶到位，剩下的时间轻轻弹回一点再停住
-        s.y = u < 1 ? s.from + (i - s.from) * u * (1.6 - 0.6 * u) : i + 0.05 * Math.sin(Math.PI * (k - 0.72) / 0.28);
-        s.y = Math.max(s.y, above + 1);
-        above = s.y;
-        shown = s.y - i;
+        const ease = (k, over) => { const u = Math.min(1, k / 0.72); return u < 1 ? u * (1.6 - 0.6 * u) : 1 - over * Math.sin(Math.PI * (Math.min(1, k) - 0.72) / 0.28); };
+        const go = (age, time) => (calm.matches ? 1 : Math.min(1, age / time));
+        s.x = s.from + (i - s.from) * ease(go(s.age, 0.24 + Math.abs(i - s.from) * 0.05), 0.05);
+        s.y = 1 - ease(go(s.rise, 0.34), -0.06);
+        [x, y] = [s.x - i, s.y];
       }
-      set(`slide${i}`, Math.round(shown * pitch * 2) / 2, (px) => { btn.style.transform = px ? `translateY(${px}px)` : ''; });
+      const px = [x * pitch, y * btn.offsetHeight].map((v) => Math.round(v * 2) / 2);
+      set(`slide${i}`, px.join(), () => { btn.style.transform = px[0] || px[1] ? `translate(${px[0]}px, ${px[1]}px)` : ''; });
     });
   }
 
@@ -928,7 +940,7 @@
         btn.classList.toggle('empty', !type);
         btn.setAttribute('aria-label', type ? typeById[type].name : '空位');
         Tiles.icon(btn.firstChild, type, 0);
-        btn.children[1].replaceChildren(...[...(type ? typeById[type].name : '')].map((ch) => el('span', { textContent: ch }))); // 竖排
+        btn.children[1].textContent = type ? typeById[type].name : '';
         if (type) tint(btn, typeById[type].color);
       });
       const tier = item && fits.get(item.type);
@@ -936,23 +948,29 @@
       if (tier) text(btn.lastChild, tier.up > 1 ? `升 ${tier.up} 级` : tier.shield ? '带护盾' : '可合成');
       set(`on${i}`, !!item && src === item.id && !busy, (on) => btn.classList.toggle('on', on));
     });
-    const full = game.queueFull;
-    set('full', full, () => $('deal').parentNode.classList.toggle('full', full));
-    if (!full) $('deal').style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - game.dealTimer / game._dealInterval()))})`;
-    else $('deal').style.transform = '';
+    // 下一块落在第一个空格里，进度画在那格
+    const next = game.queueFull ? -1 : game.queue.length;
+    set('nextSlot', next, () => slotButtons.forEach((btn, i) => btn.classList.toggle('next', i === next)));
+    if (next >= 0) {
+      const done = Math.round(Math.min(1, Math.max(0, 1 - game.dealTimer / game._dealInterval())) * 60) / 60;
+      set('deal', done, (v) => $('slots').style.setProperty('--deal', v));
+    }
 
     set('stash', game.stashed ? game.stashed.type : '', (type) => {
-      Tiles.icon($('stash').querySelector('canvas'), type, 0);
+      const pic = $('stash').querySelector('canvas');
+      if (type) Tiles.icon(pic, type, 0); else Icons.skill(pic, 'stash', true);
       if (type) tint($('stash'), typeById[type].color);
       $('stash').classList.toggle('none', !type);
-      $('stash').lastChild.textContent = type ? '取出' : '空';
+      $('stash').classList.add('ready');
+      $('stash').querySelector('b').textContent = type ? '取出' : '暂存';
     });
     set('stashOn', src === 'stash' && !busy, (on) => $('stash').classList.toggle('picked', on));
 
+    // 冷却的扇形分 60 格走，不必每帧重画
+    const cool = (id, left) => set(`${id}Cool`, Math.round(left * 60) / 60, (v) => $(id).style.setProperty('--cool', v));
     const { cooldown, max } = CONFIG.skills.barrier;
     text($('barrier').querySelector('em'), String(game.barriers));
-    text($('barrier').lastChild, game.barriers < max ? `${Math.ceil(game.barrierTimer)} 秒 +1` : '已攒满');
-    $('barrier').style.setProperty('--cool', game.barriers ? 0 : game.barrierTimer / cooldown);
+    cool('barrier', game.barriers < max ? game.barrierTimer / cooldown : 0);
     set('barrierReady', game.barriers > 0, (on) => $('barrier').classList.toggle('ready', on));
     set('barrierOn', src === 'barrier' && !busy, (on) => $('barrier').classList.toggle('on', on));
 
@@ -963,22 +981,19 @@
       const left = game.cooldowns[name];
       const btn = $(`skill-${name}`);
       const cooling = left > 0;
-      set(`${name}Cool`, cooling, () => btn.classList.toggle('cooling', cooling));
       set(`${name}Ready`, !cooling && usable[name], (on) => btn.classList.toggle('ready', on));
       set(`${name}On`, name === active, (on) => btn.classList.toggle('on', on));
-      btn.style.setProperty('--cool', left / CONFIG.skills[name].cooldown);
+      cool(btn.id, left / CONFIG.skills[name].cooldown);
       text(btn.querySelector('em'), cooling ? String(Math.ceil(left)) : '');
-      text(btn.lastChild, cooling ? '冷却中' : name === active ? '取消' : usable[name] ? '可用' : name === 'move' ? '没方块' : '没敌人');
+      text(btn.querySelector('b'), name === active ? '取消' : skillName[name]);
     }
 
-    text($('hp'), `${game.baseHp}/${CONFIG.base.hp}`);
-    set('hpFill', game.baseHp / CONFIG.base.hp, (v) => { $('hp-fill').style.transform = `scaleX(${v})`; });
-    set('low', game.baseHp <= CONFIG.base.hp * LOW_HP, (low) => $('hp').closest('.base').classList.toggle('low', low));
+    text($('hp'), `基地血量 ${game.baseHp}/${CONFIG.base.hp}`); // 看得见的那份画在基地上，这里给读屏用
     const total = game.waves.length;
     const left = game.countdown();
     if (game.phase === 'prep') { text($('phase'), `准备 ${Math.ceil(left)} 秒`); text($('phase-sub'), '先铺方块'); }
     else if (game.phase === 'gap') { text($('phase'), `第 ${game.wave + 2} 波 ${Math.ceil(left)} 秒后`); text($('phase-sub'), `共 ${total} 波`); }
-    else { text($('phase'), `第 ${game.wave + 1}/${total} 波`); text($('phase-sub'), `剩 ${game.toSpawn.length + game.enemies.length} 个敌人`); }
+    else { text($('phase'), `第 ${game.wave + 1}/${total} 波`); text($('phase-sub'), `剩 ${game.toSpawn.length + game.enemies.length}`); }
     set('alert', game.phase === 'wave' || (left !== null && left <= 5), (on) => $('phase').closest('.phase').classList.toggle('alert', on));
     syncWaves();
     syncNext();

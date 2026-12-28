@@ -6,6 +6,7 @@ var Renderer = (() => {
   const TAU = Math.PI * 2;
   const TILE = 1.7;  // 方块贴图边长（格），多出来的是发光边距
   const BASE = 1.9;  // 基地占的宽度（格）
+  const EDGE = [0.3, 0.95]; // 左右再各留几格，基地和巢口都要露全
   const MERGE = '#ff9a3c'; // “能合成”的提示色，和队列里的“可合成”标记一致
   const SHIELD = '#8df1ff';
   const FOE_SHIELD = '#ffcf5a'; // 敌人的护膜，和我方护盾分开
@@ -36,6 +37,7 @@ var Renderer = (() => {
       this.foeClock = 0; // 敌人动作的时钟，冰冻时停住
       this.banner = null;
       this.hit = 0;      // 基地受击，1 → 0
+      this.hpGhost = null; // 基地血量慢半拍的残影
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
       this.bossHp = null;            // 血条上慢半拍的残影
@@ -53,11 +55,12 @@ var Renderer = (() => {
       const { cols, rows } = this.cfg.grid;
       const freeW = w - pad.left - pad.right;
       const freeH = h - pad.top - pad.bottom;
-      const s = Math.max(8, Math.floor(Math.min(freeW / (cols + BASE + 0.25), freeH / (rows + 0.75)) * dpr) / dpr);
-      const fieldW = (cols + BASE + 0.25) * s;
-      Object.assign(this, { w, h, dpr, s });
-      this.fieldX = Math.round(pad.left + (freeW - fieldW) / 2 + BASE * s);
-      this.groundY = Math.round(pad.top + freeH - Math.max(0.6 * s, (freeH - (rows + 0.75) * s) * 0.4));
+      const span = cols + BASE + EDGE[0] + EDGE[1];
+      const s = Math.max(8, Math.floor(Math.min(freeW / span, freeH / (rows + 0.3)) * dpr) / dpr);
+      const fieldW = span * s;
+      Object.assign(this, { w, h, dpr, s, fieldWidth: fieldW });
+      this.fieldX = Math.round(pad.left + (freeW - fieldW) / 2 + (BASE + EDGE[0]) * s);
+      this.groundY = Math.round(pad.top + freeH - Math.max(0.3 * s, (freeH - rows * s) * 0.4));
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
       this.back.width = this.canvas.width;
@@ -292,7 +295,11 @@ var Renderer = (() => {
             if (e.block.level) burst(e.col + 0.5, e.row + 0.5, c, 5, 3, 9);
             break;
           }
-          case 'baseHit': this.hit = 1; this.shake = 1; break;
+          case 'baseHit':
+            this.hit = 1;
+            this.shake = 1;
+            this.fx.push({ kind: 'text', text: `−${e.toll}`, x: -1.12, y: 3.2, half: 0.3, age: 0, life: 1.1, color: '#ff5a68', size: 0.5 });
+            break;
           case 'merge': {
             const x = e.col + 0.5;
             const y = e.row + 0.5;
@@ -398,7 +405,6 @@ var Renderer = (() => {
       this.foeHeals = this.foeHeals.filter((h) => this.clock - h.at < 0.7);
 
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      const { hpRatio: lastStandRatio } = this.cfg.rescue.lastStand;
       const hpRatio = Math.max(0, game.baseHp / this.cfg.base.hp);
       const danger = Math.min(1, game.enemies.length / 25 + (1 - hpRatio) * 0.4);
       this._back();
@@ -406,8 +412,8 @@ var Renderer = (() => {
       ctx.save();
       if (this.shake > 0 && !calm) ctx.translate(Math.sin(this.clock * 70) * this.shake * s * 0.08, Math.cos(this.clock * 57) * this.shake * s * 0.05);
       Scene.drawBase(ctx, this.clock, {
-        hpRatio, hit: this.hit, shock: this.shock,
-        lastStandReady: game.settings.rescue && !game.lastStandUsed, lastStandRatio,
+        hpRatio, hit: this.hit, jolt: calm ? 0 : this.hit, shock: this.shock,
+        lastStandReady: game.settings.easy && !game.lastStandUsed,
       });
 
       if (view.type) this._reach(game, view);
@@ -446,6 +452,7 @@ var Renderer = (() => {
       this._beams(game.beams);
       this._shots(game);
       this._effects(dt);
+      this._vitals(game, hpRatio, dt);
       ctx.restore();
 
       Scene.drawFront(ctx, this.clock);
@@ -457,6 +464,22 @@ var Renderer = (() => {
       if (game.boss) this._bossBar(game.boss, dt);
       this._banner(dt, game);
       if (view.aim && view.type) this._aimLabel(game, view);
+    }
+
+    /** 基地血量，机身上一条小血条。掉血时白色残影慢慢追上，告急时闪，左边缘泛红 */
+    _vitals(game, ratio, dt) {
+      const { ctx, w, h } = this;
+      const hp = Math.max(0, game.baseHp);
+      const { hp: max } = this.cfg.base;
+      this.hpGhost = this.hpGhost === null ? hp : Math.max(hp, this.hpGhost - Math.max(1.2, (this.hpGhost - hp) * 1.6) * dt);
+      const pulse = ratio > 0 && ratio <= 0.35 ? Math.pow(0.5 + 0.5 * Math.sin(this.clock * 6), 2) : 0;
+      Scene.drawVitals(ctx, { k: hp / max, ghost: this.hpGhost / max, hit: this.hit, pulse });
+      const red = Math.max(this.hit * 0.45, pulse * 0.22);
+      if (red > 0.01) {
+        const edge = ctx.createLinearGradient(0, 0, w * 0.16, 0);
+        edge.addColorStop(0, `rgba(255,48,70,${red})`); edge.addColorStop(1, 'rgba(255,48,70,0)');
+        ctx.fillStyle = edge; ctx.fillRect(0, 0, w * 0.16, h);
+      }
     }
 
     _back() {
