@@ -859,7 +859,7 @@
       const at = giver(name);
       return tint(el('li', {}, skillIcon(name), el('div', {},
         el('b', { textContent: skillName[name] }), at > 0 ? el('i', { textContent: `守住${STAGES[at - 1].name}后得到` }) : '',
-        el('p', { textContent: `${skills[name].role}。`, className: 'use' }), el('p', { textContent: /用$/.test(skills[name].use) ? skills[name].use : `适合对付${skills[name].use}` }))), SKILLS[name]?.color || '#5fe3e0');
+        el('p', { textContent: `${skills[name].role}。`, className: 'use' }), el('p', { textContent: /用$/.test(skills[name].use) ? skills[name].use : `适合对付${skills[name].use}` }))), SKILLS[name]?.color || '#57dcff');
     }));
     $('codex-blocks').replaceChildren(...CONFIG.blocks.map((t) => {
       const { use, role, lore } = STORY.tiles[t.attack];

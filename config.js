@@ -205,10 +205,10 @@ var CONFIG = {
       id: 'mire', name: '黏沼', gives: ['flak'], // 黏液：粘住的方块几秒不能用、不能合
       waves: [
         { name: '先头', enemies: { ground: 9, slime: 4 }, duration: 14, bursts: 2, hpMul: 2 },
-        { name: '黏液潮', enemies: { slime: 23, ground: 9 }, duration: 17, bursts: 2, hpMul: 3.8 },
-        { name: '空袭', enemies: { jelly: 25, slime: 14, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 6 },
-        { name: '地面潮', enemies: { ground: 24, popper: 13, splitter: 4 }, duration: 21, bursts: 2, hpMul: 6.7 },
-        { name: '合围', enemies: { slime: 17, 'slime+': 6, jelly: 17, 'jelly+': 6, ground: 12, 'ground+': 4, popper: 9, brute: 2 }, duration: 24, bursts: 3, hpMul: 6.4 },
+        { name: '黏液潮', enemies: { slime: 40, ground: 18 }, duration: 17, bursts: 2, hpMul: 3.2 },
+        { name: '空袭', enemies: { jelly: 40, slime: 22, 'jelly+': 4 }, duration: 19, bursts: 3, hpMul: 4.8 },
+        { name: '空地夹击', enemies: { ground: 24, popper: 13, splitter: 4, jelly: 34, slime: 8 }, duration: 21, bursts: 2, hpMul: 4.6 },
+        { name: '合围', enemies: { slime: 14, 'slime+': 4, jelly: 14, 'jelly+': 4, ground: 12, 'ground+': 1, popper: 9, 'popper+': 6, brute: 1 }, duration: 24, bursts: 3, hpMul: 6.6 },
       ],
     },
     {
@@ -216,7 +216,7 @@ var CONFIG = {
       waves: [
         { name: '先头', enemies: { ground: 10, jelly: 3 }, duration: 14, bursts: 2, hpMul: 2 },
         { name: '巨兽', enemies: { brute: 2, ground: 29 }, duration: 17, bursts: 2, hpMul: 5.7 },
-        { name: '空袭', enemies: { jelly: 28, slime: 20 }, duration: 19, bursts: 3, hpMul: 7.5 },
+        { name: '空袭', enemies: { jelly: 24, slime: 16 }, duration: 19, bursts: 3, hpMul: 7.2 },
         { name: '重甲队', enemies: { brute: 7, splitter: 14 }, duration: 21, bursts: 2, hpMul: 9.9 },
         { name: '合围', enemies: { ground: 33, jelly: 19, brute: 5, popper: 14, 'ground+': 5 }, duration: 24, bursts: 3, hpMul: 9.4 },
       ],
@@ -236,9 +236,9 @@ var CONFIG = {
       waves: [
         { name: '先头', enemies: { ground: 10, warden: 1 }, duration: 14, bursts: 2, hpMul: 2 },
         { name: '护膜队', enemies: { ground: 35, warden: 5 }, duration: 17, bursts: 2, hpMul: 6 },
-        { name: '空袭', enemies: { jelly: 21, slime: 14, bomber: 7 }, duration: 19, bursts: 2, hpMul: 7 },
+        { name: '空袭', enemies: { jelly: 18, slime: 12, bomber: 5 }, duration: 19, bursts: 2, hpMul: 7 },
         { name: '重甲队', enemies: { 'ground+': 5, ground: 20, brute: 2, warden: 5, spitter: 10 }, duration: 21, bursts: 2, hpMul: 11 },
-        { name: '合围', enemies: { ground: 35, 'ground+': 2, jelly: 28, splitter: 10, warden: 5 }, duration: 24, bursts: 3, hpMul: 9.9 },
+        { name: '合围', enemies: { ground: 35, 'ground+': 2, jelly: 28, splitter: 10, warden: 5 }, duration: 24, bursts: 3, hpMul: 12 },
       ],
     },
     {
