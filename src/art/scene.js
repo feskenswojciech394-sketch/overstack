@@ -58,23 +58,26 @@ var Scene = (() => {
    */
   const PLAIN = {
     cool: null, hot: null, ember: EMBER, amber: AMBER, spore: SPORE, dust: '190,230,225', stars: 1, murk: 1,
-    skin: ['#2a1410', '#0d0605', 'rgba(224,122,84,.6)'],
+    skin: ['#2a1410', '#0d0605', 'rgba(224,122,84,.6)'], nest: {},
     sky: ['#02060a', '#04111a', '#0a2730', '#1c4a4c'], nebula: ['#2c8f92', '#8a4a36'], haze: ['40,110,108', '44,112,108', '90,150,132'],
     fog: ['#5aa39d', '#a8543c', '#a9c9c4'], motes: { n: 26, rgb: SPORE, vx: -0.006, vy: -0.004 }, floats: [],
     body: { x: 8.4, y: 0.36, r: 0.34, a: 0.8 },
     far: [['ridge', 0.74, 0.2, 4, 90], ['arch', 3, 0.72, 0.6, 3], ['hive', 10.6, 0.42, 0.58, 8]],
     near: [['fungus', 0.9, 0.62, 2], ['fungus', 5.6, 0.42, 5, 3], ['fungus', 7, 0.56, 9], ['fungus', 11.8, 0.46, 13, 3], ['ridge', 0.93, 0.12, 9, 60]],
   };
+  // 巢穴的搭配：fangs 骨刺、eggs 卵囊、webs 黏膜各多少，holes 岩壁上的蛀孔 [离场地右缘几格, 高几格, 半径]
+  const NEST = { seed: 1, fangs: 0, eggs: 5, webs: 4, holes: [[0.62, 4.1, 0.3], [1.3, 4.9, 0.4], [0.86, 5.9, 0.28], [1.9, 5.8, 0.34], [2.2, 4.3, 0.26]] };
   const theme = (o) => {
-    const t = { ...PLAIN, ...o };
+    const t = { ...PLAIN, ...o, nest: { ...NEST, ...o.nest } };
     if (o.hot) t.skin = PLAIN.skin.map((c) => shade(c, o.hot));
     return t;
   };
   const THEMES = {
-    anchor: PLAIN,
+    anchor: theme({}),
 
     // 碎岩坡：一整面往下滑的碎石坡，尘土横着吹
     scree: theme({
+      nest: { seed: 2, eggs: 2, webs: 2, fangs: 3, holes: [[0.7, 4.3, 0.36], [1.7, 5.3, 0.44], [0.95, 6.1, 0.26]] },
       cool: { hue: 31, s: 1.1, l: 1.22 }, sky: ['#070608', '#17110f', '#3a281d', '#7a5638'], nebula: ['#7a5a3c', '#8a4a36'], haze: ['120,82,52', '140,98,62', '186,142,96'],
       fog: ['#b08a60', '#a8543c', '#cbb08a'], murk: 1.5, dust: '240,214,170', stars: 0.4,
       motes: { n: 46, rgb: '226,186,130', vx: -0.028, vy: 0.008, size: 0.8 },
@@ -85,6 +88,7 @@ var Scene = (() => {
 
     // 黏沼：矮胖的菌、垂藤、冒泡的水洼
     mire: theme({
+      nest: { seed: 3, eggs: 9, webs: 6 },
       cool: { hue: 128, s: 0.95, l: 0.95 }, hot: { turn: 52, s: 0.85, l: 0.95 }, ember: '176,206,44', amber: '232,255,140', spore: '150,255,96',
       sky: ['#030704', '#081309', '#17301a', '#3a5e2c'], nebula: ['#4e8a3c', '#2c6a4a'], haze: ['70,120,50', '84,136,56', '140,170,80'],
       fog: ['#7fae5c', '#7a9a30', '#b7d58c'], murk: 2, stars: 0.15, dust: '200,240,170',
@@ -96,6 +100,7 @@ var Scene = (() => {
 
     // 裂石场：赤色岩层被一级级挖下去
     quarry: theme({
+      nest: { seed: 4, eggs: 0, webs: 1, fangs: 7, holes: [[0.8, 4.6, 0.42], [1.9, 5.5, 0.36], [2.1, 4.1, 0.24]] },
       cool: { hue: 10, s: 1.25, l: 0.98 }, hot: { turn: -6, s: 1.05 }, ember: '255,66,40',
       sky: ['#080304', '#1a0a0a', '#431a14', '#8a3a22'], nebula: ['#a04428', '#7a2a3a'], haze: ['130,50,34', '150,62,40', '206,110,64'],
       fog: ['#b0604a', '#b04a34', '#d09a80'], murk: 0.9, dust: '255,200,170', stars: 0.6,
@@ -107,6 +112,7 @@ var Scene = (() => {
 
     // 酸雾林：密不透风的高菌塔，雾是酸黄的
     spire: theme({
+      nest: { seed: 5, eggs: 7, webs: 3, holes: [[0.6, 4, 0.24], [1.2, 4.6, 0.3], [0.8, 5.3, 0.22], [1.5, 5.8, 0.28], [0.95, 6.5, 0.2], [2.1, 4.9, 0.32], [2.2, 6.3, 0.22]] },
       cool: { hue: 74, s: 0.9, l: 0.98 }, hot: { turn: 26, s: 1.05 }, ember: '236,176,30', amber: '255,236,130', spore: '222,255,70',
       sky: ['#060703', '#131606', '#34380f', '#78782a'], nebula: ['#8a8a2c', '#5c7a2c'], haze: ['130,130,44', '150,146,50', '200,190,86'],
       fog: ['#c2c050', '#b08a2c', '#dcdc90'], murk: 2.3, stars: 0.1, dust: '244,240,160',
@@ -118,6 +124,7 @@ var Scene = (() => {
 
     // 结膜回廊：钻进活物里面了，一道道肉拱，膜上全是血管
     gallery: theme({
+      nest: { seed: 6, eggs: 3, webs: 10 },
       cool: { hue: 338, s: 1, l: 0.84 }, hot: { turn: -36, s: 0.95 }, ember: '255,64,120', amber: '255,176,200', spore: '255,130,180',
       sky: ['#0a0308', '#1a0812', '#3c1428', '#74304a'], nebula: ['#a03a5c', '#7a2a5a'], haze: ['120,44,78', '140,54,88', '200,110,130'],
       fog: ['#b85c7c', '#b04a6c', '#e0a8b8'], murk: 1.1, stars: 0, dust: '255,200,220', soil: 'flesh', pulse: 1.6, dim: 0.72,
@@ -128,6 +135,7 @@ var Scene = (() => {
 
     // 噬光穹顶：头顶也是岩石，暗得只剩一群群会飞的光
     roost: theme({
+      nest: { seed: 7, eggs: 4, webs: 3, fangs: 2, holes: [[0.6, 3.7, 0.3], [1.25, 4.3, 0.38], [0.72, 5, 0.34], [1.75, 5.2, 0.4], [1.05, 6, 0.32], [2.2, 4.1, 0.3], [1.9, 6.4, 0.3], [0.8, 6.8, 0.2]] },
       cool: { hue: 262, s: 0.9, l: 1.05 }, hot: { turn: -108, s: 0.8, l: 0.95 }, ember: '160,84,255', amber: '222,186,255', spore: '190,130,255',
       sky: ['#030206', '#07050f', '#120d26', '#2a2150'], nebula: ['#3c2c7a', '#5a2c6a'], haze: ['52,40,104', '60,48,120', '104,84,170'],
       fog: ['#6a58b0', '#7a48b0', '#a89ad8'], murk: 0.9, stars: 0, dust: '206,190,255', dim: 0.5,
@@ -139,6 +147,7 @@ var Scene = (() => {
 
     // 浮囊海：气囊悬在深青的雾海上
     drift: theme({
+      nest: { seed: 8, eggs: 6, webs: 5 },
       cool: { hue: 204, s: 1.15, l: 0.92 }, hot: { turn: -128, s: 0.85, l: 0.95 }, ember: '104,104,255', amber: '186,200,255', spore: '110,220,255',
       sky: ['#02040a', '#041024', '#08304e', '#1a6078'], nebula: ['#2470a0', '#3a4a9a'], haze: ['30,96,130', '40,112,146', '96,170,190'],
       fog: ['#58a8c8', '#5a60c0', '#a8d8e8'], murk: 2.2, dust: '190,230,250',
@@ -151,6 +160,7 @@ var Scene = (() => {
 
     // 三瞳柱林：一片巨石柱，每根都睁着三只眼；日食
     pillars: theme({
+      nest: { seed: 9, eggs: 2, webs: 2, fangs: 9 },
       cool: { hue: 216, s: 0.5, l: 0.95 }, hot: { turn: -14, s: 1 }, ember: '255,52,76', amber: '255,150,150', spore: '255,70,92',
       sky: ['#040406', '#0c0c14', '#24222e', '#5c4c54'], nebula: ['#5a5470', '#7a3a48'], haze: ['80,70,84', '96,82,94', '160,130,130'],
       fog: ['#8c8a9c', '#a84a54', '#bcb8c4'], murk: 1.3, dust: '224,216,224', pulse: 0.8,
@@ -162,6 +172,7 @@ var Scene = (() => {
 
     // 巢心：整个空间都是巢，中间挂着一颗在跳的核心
     heart: theme({
+      nest: { seed: 10, eggs: 9, webs: 6, fangs: 11 },
       cool: { hue: 4, s: 1, l: 0.72 }, hot: { turn: -8, s: 1.2, l: 1.04 }, ember: '255,58,34', amber: '255,170,90', spore: '255,96,52',
       sky: ['#060202', '#140504', '#360c08', '#6e1c0e'], nebula: ['#9a2c18', '#7a1c30'], haze: ['110,24,14', '130,32,18', '190,70,34'],
       fog: ['#a84430', '#c04a24', '#c88a70'], murk: 1.2, stars: 0, dust: '255,180,140', soil: 'flesh', pulse: 2.6, gape: 1.22, dim: 0.62,
@@ -1193,111 +1204,205 @@ var Scene = (() => {
     B.motes = Array.from({ length: look.motes.n }, () => ({ x: rnd(), y: rnd(), v: 0.4 + rnd(), p: rnd() * TAU, r: 0.6 + rnd() * 1.2, warm: rnd() < 0.3 }));
   }
 
-  /** 右侧巢穴：岩壁上被蛀开的隧道口，一圈圈骨肋往里退，上方是飞行种出入的孔洞 */
+  /** 右侧巢穴：岩壁塌开一个洞，肉从里面漫出来。洞里越深越黑，怪是从黑处走出来的；岩壁上的蛀孔给飞的用 */
   function bakeMaw(L, right, s, H, w) {
-    const { ember, amber, gape = 1 } = look;
-    const hot = (c) => shade(c, look.hot);
-    const span = Math.max(w - right, s * 1.6);
-    const cx = right + Math.max(span * 0.62, Math.min(span * 0.8, s * 1.9));
-    const cy = H + s * 0.1; // 拱口落在地面上
-    const rx = Math.min(cx - right - s * 0.1, s * 1.75);
-    const ry = H * 0.47 * gape;
-    const arc = (k, wob, seed, dx = 0) => { // 不对称的拱形，下端开口在地面
-      const pts = [];
-      for (let i = 0; i <= 14; i++) {
-        const a = Math.PI + (i / 14) * Math.PI;
-        const j = 1 + (hash(i * 3.1 + seed) - 0.5) * wob;
-        const lean = Math.sin(a) * rx * 0.16;
-        pts.push([cx + dx + Math.cos(a) * rx * k * j + lean, cy + Math.sign(Math.sin(a)) * Math.pow(Math.abs(Math.sin(a)), 0.8) * ry * k * j]);
-      }
-      return pts;
-    };
-    const shell = [[w + 60, -40], [right + s * 1.0, -40], [right + s * 0.3, H * 0.1], [right + s * 0.5, H * 0.25], [right - s * 0.05, H * 0.42], [right - s * 0.15, H * 0.66], [right - s * 0.6, H * 0.88], [right - s * 1.4, H + 20], [w + 60, H + 20]];
-    L.dye = look.cool; // 岩壁跟着地貌走，角质以内才是巢的颜色
-    const rock = { fill: [0, 0, 0, H, ['#0a1b1f', '#101f20', '#1a1715']], texA: 0.85, texB: 0.55, texScale: [0.7, 1.1], vol: 13, light: '#6d9a90', lightA: 0.36, darkA: 0.85, rim: '#8fbfb0', rimA: 0.42 };
-    mass(L, (g) => rough(g, shell, s * 0.22, 11), rock);
+    const { ember, amber, gape = 1, nest } = look;
+    const { seed, fangs, eggs, webs, holes } = nest;
+    const tall = Math.min(3.2 * gape, (H / s) * 0.52); // 洞多高，单位格
+    const P = (x, y) => [right + x * s, H - y * s];
+    const RIM = [[-0.42, -0.2], [-0.4, 0.2], [-0.24, 0.46], [-0.16, 0.7], [0.14, 0.93], [0.72, 0.96], [1.34, 1.02], [1.96, 0.86], [2.3, 0.52], [2.46, 0.16], [2.5, -0.2]];
+    /** 洞口的轮廓，按 k 往深处缩；wob 是边缘多毛糙 */
+    const open = (k, wob = 0.1, n = 0) => RIM.map(([x, y], q) => {
+      const j = 1 + (hash(q * 3.7 + seed * 11 + n) - 0.5) * wob * 2;
+      return P(1.5 + (x - 1.5) * k * j, 0.5 + (y * tall - 0.5) * k * j);
+    });
+    const shell = [[w + 60, -40], [right + s * 1.0, -40], [right + s * 0.45, H * 0.1], [right + s * 0.62, H * 0.24], [right + s * 0.05, H * 0.4], [right - s * 0.1, H * 0.62], [right - s * 0.62, H * 0.86], [right - s * 1.5, H + 20], [w + 60, H + 20]];
+    L.dye = look.cool; // 岩壁跟着地貌走，肉的颜色才是巢的
+    mass(L, (q) => rough(q, shell, s * 0.26, 11 + seed), { fill: [0, 0, 0, H, ['#0a1b1f', '#101f20', '#1a1715']], texA: 0.95, texB: 0.7, texScale: [0.6, 0.9], vol: 13, light: '#6d9a90', lightA: 0.34, darkA: 0.9, rim: '#8fbfb0', rimA: 0.38 });
     L.dye = look.hot;
-
-    // 覆在岩石上的角质：从拱口放射出去的筋膜
     const g = L.g;
-    const skin = arc(1.34, 0.16, 5);
-    mass(L, (q) => blob(q, [...skin, [cx + rx * 1.4, H + 30], [cx - rx * 1.5, H + 30]]), { fill: [cx - rx * 1.3, 0, cx, 0, ['#172021', '#2a1c18', '#3a1c15']], tex: 'flesh', texScale: [0.55, 0.4], texA: 0.8, vol: s * 0.22, light: '#e0a58c', lightA: 0.3, darkA: 0.9, rim: '#d8b8a4', rimA: 0.3, box: boxOf(skin, s * 0.5) });
-
-    const E = newLayer(w - (right - s * 2.6) + 4, H + s, 1, 0);
+    const hot = (c) => shade(c, look.hot);
+    const E = newLayer(w - (right - s * 2.6) + 4, H + s, 1, 0); // 发光的部分，跟着呼吸明暗
     const gx0 = right - s * 2.6;
     const e = E.g;
     e.translate(-gx0, 0);
     e.globalCompositeOperation = 'lighter';
-
-    // 隧道：由外到内逐层变亮的骨肋，中间夹着黑色空隙
-    const steps = [[1.08, '#6d5140', '#1d110d'], [0.9, '#7c5038', '#2a130c'], [0.73, '#96502c', '#3a160a'], [0.57, '#bb5a28', '#521c0a'], [0.42, '#de7430', '#7a2a0c']];
-    steps.forEach(([k, a, b], i) => {
-      const dx = i * rx * 0.05;
-      const out = arc(k, 0.13, i * 4 + 1, dx);
-      const inn = arc(k * 0.86, 0.1, i * 4 + 2, dx);
-      const box = boxOf(out, 8);
-      box[3] = H + s * 0.2;
-      mass(L, (q) => { blob(q, out, false); blob(q, [...inn].reverse(), false, true); q.closePath(); },
-        { fill: [cx - rx * k, H - ry * k, cx + rx * k * 0.6, H, [a, b]], tex: 'flesh', texScale: [0.3, 0.3], texA: 0.7, vol: Math.max(2.5, s * 0.1 * k), light: '#ffdcb8', lightA: 0.5, dark: '#060202', darkA: 0.9, rim: '#ffe2c4', rimA: 0.35, box });
-      g.fillStyle = rgradient(g, [0, H - ry * k, 0, H, ['#070303', ['#140604', '#260a05', '#4a1407', '#7a2409', '#d85a1c'][i]].map(hot)]);
-      g.beginPath(); blob(g, inn, false); g.closePath(); g.fill();
-      e.save();
-      e.beginPath(); blob(e, inn, false); e.closePath(); e.clip();
-      glow(e, ember, cx + dx, H - ry * k * 0.25, rx * k * 1.2, 0.16 + i * 0.07, ry * k * 0.8);
-      if (i === 4) { glow(e, amber, cx + dx, H - ry * 0.08, rx * 0.5, 0.9, ry * 0.4); glow(e, '255,240,205', cx + dx, H - ry * 0.05, rx * 0.26, 0.8, ry * 0.24); }
-      e.restore();
-    });
-    // 从拱顶倒垂下来的骨刺
-    for (let i = 0; i < 7; i++) {
-      const a = Math.PI * (1.12 + i * 0.115);
-      const ex = cx + Math.cos(a) * rx * 0.95 + Math.sin(a) * rx * 0.15;
-      const ey = cy - Math.pow(-Math.sin(a), 0.8) * ry * 0.95;
-      const len = s * (0.3 + hash(i + 2) * 0.42);
-      const th = s * (0.05 + hash(i + 9) * 0.035);
-      const tx = ex + s * 0.05 + (cx - ex) * 0.12;
-      mass(L, (q) => { q.moveTo(ex - th, ey - th); q.quadraticCurveTo(ex - th * 0.6, ey + len * 0.6, tx, ey + len); q.quadraticCurveTo(ex + th * 1.1, ey + len * 0.45, ex + th, ey - th); q.closePath(); },
-        { fill: [0, ey, 0, ey + len, ['#4a3529', '#a88a6c', '#ecd6ae']], vol: th * 0.8, light: '#fff0d4', lightA: 0.4, dark: '#1a0705', darkA: 0.7, box: [ex - th * 3, ey - th * 2, ex + th * 3 + s * 0.2, ey + len + 3] });
-    }
-
-    // 上方的孔洞：大小不一，边缘有一圈隆起
-    const pores = [[0.5, 0.42, 0.34], [1.35, 0.33, 0.24], [1.15, 0.47, 0.17], [0.95, 0.2, 0.27], [1.75, 0.17, 0.3], [0.62, 0.3, 0.13], [2.2, 0.36, 0.26], [1.5, 0.07, 0.16]];
-    const roots = [];
-    pores.forEach(([dx, fy, rr], i) => {
-      const x = right + dx * s;
-      const y = H * fy;
-      const R = rr * s;
-      const ringPts = (k, wob) => Array.from({ length: 11 }, (_, j) => {
-        const a = (j / 11) * TAU;
-        const q = R * k * (1 + (hash(j + i * 13) - 0.5) * wob);
-        return [x + Math.cos(a) * q * 0.86, y + Math.sin(a) * q * 1.08];
+    const FLESH = { tex: 'flesh', texA: 0.95, texB: 0.6, light: '#c98a72', lightA: 0.24, dark: '#050101', darkA: 0.95, rim: '#d9a48c', rimA: 0.16 };
+    const line = (pts, th, o) => mass(L, (q) => { // 两头细中间粗的一条；root 是一头粗，越远越细
+      const n = pts.length - 1;
+      const side = (d) => pts.map(([x, y], q2) => {
+        const [a, b] = [pts[Math.max(0, q2 - 1)], pts[Math.min(n, q2 + 1)]];
+        const m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const half = th * (o.root ? 1.25 - 1.1 * (q2 / n) : 0.12 + 0.88 * Math.sin(Math.PI * Math.min(0.96, 0.14 + (q2 / n) * 0.86))) * d;
+        return [x - ((b[1] - a[1]) / m) * half, y + ((b[0] - a[0]) / m) * half];
       });
-      const outer = ringPts(1.55, 0.3);
-      mass(L, (q) => blob(q, outer), { fill: [x - R, y - R, x + R, y + R, ['#4b3329', '#2a1814', '#120a09']], tex: 'flesh', texScale: [0.3, 0.3], texA: 0.7, vol: Math.max(2, R * 0.4), light: '#ffc9ab', lightA: 0.4, darkA: 0.9, rim: '#e8c0a6', rimA: 0.3, box: boxOf(outer) });
-      const hole = ringPts(0.95, 0.3);
-      const hg = g.createRadialGradient(x + R * 0.2, y + R * 0.4, 0, x, y, R * 1.1);
-      hg.addColorStop(0, hot('#8a2c10')); hg.addColorStop(0.55, hot('#3a0f08')); hg.addColorStop(1, '#0a0303');
-      g.fillStyle = hg;
-      g.beginPath(); blob(g, hole); g.fill();
-      e.save(); e.beginPath(); blob(e, hole); e.clip();
-      glow(e, ember, x + R * 0.15, y + R * 0.4, R * 1.5, 0.9); glow(e, amber, x + R * 0.2, y + R * 0.55, R * 0.8, 0.9);
-      e.restore();
-      glow(e, ember, x, y, R * 3.2, 0.3);
-      if (i < 6 && i !== 2) roots.push([x - R * 0.6, y + R * 0.5, Math.PI * (0.98 - (i % 3) * 0.1), s * (0.55 + hash(i + 30) * 0.5)]);
-    });
-    roots.push([cx - rx * 1.12, H - ry * 0.55, Math.PI * 1.05, s * 0.9], [cx - rx * 1.2, H - ry * 0.25, Math.PI * 0.98, s * 0.75]);
+      blob(q, side(1), false); blob(q, side(-1).reverse(), false, true); q.closePath();
+    }, { ...FLESH, texScale: [0.3, 0.3], vol: Math.max(1.5, th * 0.8), box: boxOf(pts, th + 4), ...o });
 
-    // 沿地面和岩壁渗出去的光脉
-    glow(e, ember, right - s * 0.2, H, s * 2.4, 0.5, s * 0.5);
-    glow(e, ember, cx, H - ry * 0.4, rx * 2.1, 0.3, ry * 1.2);
-    const rnd = seeded(17);
-    for (let i = 0; i < 18; i++) {
-      const a = Math.PI * (1.02 + rnd() * 0.8);
-      const x = cx + Math.cos(a) * rx * 1.12;
-      const y = cy + Math.sin(a) * ry * 1.05;
-      vein(e, ember, x, y, a + (rnd() - 0.5) * 0.6, 6 + Math.floor(rnd() * 9), s * 0.12, s * 0.035, 0.42, rnd);
+    // 漫到岩壁上的肉：先一层摊开的，再是一根根绷着的筋
+    const curve = (pts) => pts.slice(0, -1).flatMap((b, q) => { // 折线插密，免得边上出直角
+      const [a, c, d] = [pts[Math.max(0, q - 1)], pts[q + 1], pts[Math.min(pts.length - 1, q + 2)]];
+      return [0, 0.25, 0.5, 0.75].map((u) => [0, 1].map((n) => 0.5 * (2 * b[n] + (c[n] - a[n]) * u + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * u * u + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * u * u * u)));
+    });
+    const skirt = curve(open(1.36, 0.16, 3));
+    mass(L, (q) => rough(q, skirt, s * 0.12, 5 + seed, 4), { ...FLESH, fill: [right - s, 0, right + s * 1.6, 0, ['#150f0f', '#24130f', '#341a14']], texScale: [0.42, 0.42], vol: s * 0.2, box: boxOf(skirt, s * 0.3) });
+    const rim = open(0.98, 0.1);
+    g.save();
+    g.beginPath(); blob(g, open(1.33, 0.16, 3)); rough(g, shell, s * 0.26, 11 + seed); g.clip();
+    for (let i = 0; i < 28; i++) {
+      const u = 0.9 + (((i * 5) % 28) / 27) * 8;
+      const q = Math.floor(u);
+      const f = u - q;
+      const [x, y] = [mix(rim[q][0], rim[q + 1][0], f), mix(rim[q][1], rim[q + 1][1], f)];
+      const [vx, vy] = P(1.3, 0.5);
+      const m = Math.hypot(x - vx, y - vy) || 1;
+      let a = Math.atan2(y - vy, x - vx) + (hash(i * 7 + seed) - 0.5) * 0.7;
+      const step = s * (0.16 + hash(i * 5 + seed) * 0.22);
+      const down = 0.1 + hash(i * 3 + seed) * 0.24; // 坠得多厉害
+      const pts = [[x, y]];
+      for (let k = 0; k < 6; k++) {
+        const [px, py] = pts[k];
+        if (py > H - s * 0.02) break;
+        a += Math.sin(Math.PI / 2 - a) * down + (hash(i * 11 + k) - 0.5) * 0.35;
+        pts.push([px + Math.cos(a) * step, Math.min(H, py + Math.sin(a) * step)]);
+      }
+      if (pts.length > 2) line(pts, s * (0.03 + hash(i + seed * 3) * 0.055), { root: true, fill: [x, y, ...pts[pts.length - 1], ['#7a4431', '#3d1f17', '#160e0d']] });
     }
+    g.restore();
+
+    // 洞：越往里越黑，几圈筋肉只看得见朝外的那一面
+    const hollow = (k, n) => { g.beginPath(); blob(g, open(k, 0.09, n)); };
+    const [vx, vy] = P(1.55, 0.7);
+    const pit = g.createRadialGradient(vx, vy, 0, vx, vy, s * 2.6);
+    [[0, '#010000'], [0.42, '#060202'], [0.72, '#160806'], [1, '#2c120c']].forEach(([k, c]) => pit.addColorStop(k, hot(c)));
+    g.fillStyle = pit;
+    hollow(1, 0); g.fill();
+    [[0.9, '#5a2c1f', '#1f0e0a'], [0.7, '#381a12', '#120806'], [0.5, '#1d0d09', '#080303']].forEach(([k, a, b], i) => {
+      const [out, inn] = [open(k, 0.12, i + 5), open(k * 0.84, 0.16, i + 9)];
+      mass(L, (q) => { blob(q, out); blob(q, inn); }, { ...FLESH, rule: 'evenodd', fill: [right - s * 0.4, 0, right + s * 2, 0, [a, b, '#050202']], texScale: [0.3, 0.3], vol: Math.max(2, s * 0.09 * k), lightA: 0.3 * k, rimA: 0.14 * k, box: boxOf(out) });
+      g.fillStyle = `rgba(2,0,0,${0.5 + i * 0.12})`;
+      g.beginPath(); blob(g, inn); g.fill();
+    });
+    const lip = open(1, 0.09);
+    for (const [from, to, k, th, n] of [[4.6, 9.4, 1.1, 0.15, 2], [0.2, 3.6, 1.12, 0.2, 7], [2.7, 6.4, 1.1, 0.17, 4], [0, 2.3, 1.02, 0.14, 9], [5.7, 8.3, 1.02, 0.1, 6], [2, 4.9, 1.01, 0.11, 8]]) {
+      const path = open(k, 0.13, n);
+      const pts = [];
+      for (let q = 0; q <= 7; q++) {
+        const u = from + ((to - from) * q) / 7;
+        const [a, b] = [path[Math.floor(u)], path[Math.min(path.length - 1, Math.floor(u) + 1)]];
+        pts.push([mix(a[0], b[0], u % 1) + (hash(q * 3 + n * 7 + seed) - 0.5) * s * 0.1, mix(a[1], b[1], u % 1) + (hash(q * 5 + n * 3 + seed) - 0.5) * s * 0.1]);
+      }
+      line(pts, s * th * (0.8 + hash(n + seed) * 0.5), { fill: [right - s * 0.6, H - tall * s, right + s * 1.6, H, ['#70402e', '#45241a', '#1d100d']], texScale: [0.24, 0.24], lightA: 0.36 });
+    }
+    e.save(); e.beginPath(); blob(e, lip); e.clip(); // 深处透出来一点光，压得很低
+    glow(e, ember, ...P(1.3, 0.05), s * 1.9, 0.62, s * 0.75);
+    glow(e, amber, ...P(1.7, 0), s * 0.8, 0.42, s * 0.3);
+    e.restore();
+    g.save(); // 湿亮的边：只在朝光的左上
+    g.lineCap = 'round';
+    for (let i = 1; i < 8; i++) {
+      g.strokeStyle = hot(`rgba(255,206,178,${0.16 + hash(i + seed) * 0.26})`);
+      g.lineWidth = Math.max(0.6, s * (0.012 + hash(i * 3 + seed) * 0.018));
+      const [a, b] = [lip[i], lip[i + 1]];
+      const [k0, k1] = [hash(i * 9 + seed) * 0.4, 0.55 + hash(i * 4 + seed) * 0.4];
+      g.beginPath(); g.moveTo(mix(a[0], b[0], k0), mix(a[1], b[1], k0)); g.lineTo(mix(a[0], b[0], k1), mix(a[1], b[1], k1)); g.stroke();
+    }
+    g.restore();
+
+    // 岩壁上的蛀孔：黑的，下沿透一点光
+    const burrows = holes.map(([hx, hy, r], i) => {
+      const [x, y] = P(hx, Math.min(hy, H / s - 0.5));
+      const R = r * s;
+      const ring = (k, wob) => Array.from({ length: 11 }, (_, q) => {
+        const a = (q / 11) * TAU;
+        const d = R * k * (1 + (hash(q + i * 13 + seed) - 0.5) * wob);
+        return [x + Math.cos(a) * d * 1.08, y + Math.sin(a) * d * 0.86];
+      });
+      const outer = ring(1.42, 0.5);
+      L.dye = look.cool;
+      mass(L, (q) => blob(q, outer), { fill: [0, y - R * 1.3, 0, y + R * 1.3, ['#050c0e', '#0d1a1c', '#24403d']], texA: 0.95, texScale: [0.4, 0.4], vol: Math.max(2, R * 0.3), light: '#6d9a90', lightA: 0.12, darkA: 0.6, box: boxOf(outer) });
+      L.dye = look.hot;
+      const stain = ring(1.14, 0.4);
+      mass(L, (q) => blob(q, stain), { ...FLESH, fill: [0, y - R, 0, y + R, ['#0f0908', '#22130f', '#5a3222']], texScale: [0.26, 0.26], vol: Math.max(1.5, R * 0.12), lightA: 0.12, rimA: 0.05, alpha: 0.85, box: boxOf(stain) });
+      const inn = ring(1, 0.34);
+      const hg = g.createRadialGradient(x + R * 0.25, y + R * 0.1, 0, x, y, R * 1.15);
+      hg.addColorStop(0, '#010000'); hg.addColorStop(0.6, hot('#0a0403')); hg.addColorStop(1, hot('#2c130d'));
+      g.fillStyle = hg;
+      g.beginPath(); blob(g, inn); g.fill();
+      e.save(); e.beginPath(); blob(e, inn); e.clip();
+      glow(e, ember, x + R * 0.2, y + R * 0.9, R * 1.05, 0.6, R * 0.6);
+      e.restore();
+      return { x: hx, y: (H - y) / s };
+    });
+
+    // 骨刺：从洞顶倒垂
+    for (let i = 0; i < fangs; i++) {
+      const u = 3.1 + ((i + 0.5) / fangs) * 4.2;
+      const [a, b] = [lip[Math.floor(u)], lip[Math.floor(u) + 1]];
+      const [ex, ey] = [mix(a[0], b[0], u % 1), mix(a[1], b[1], u % 1)];
+      const len = s * (0.4 + hash(i + seed * 2) * 0.6);
+      const th = s * (0.06 + hash(i + 9) * 0.04);
+      const tx = ex + (right + s * 1.5 - ex) * 0.16;
+      mass(L, (q) => { q.moveTo(ex - th, ey - th * 1.6); q.quadraticCurveTo(ex - th * 0.7, ey + len * 0.6, tx, ey + len); q.quadraticCurveTo(ex + th * 1.1, ey + len * 0.45, ex + th, ey - th * 1.6); q.closePath(); },
+        { fill: [0, ey, 0, ey + len, ['#2a1a14', '#7d6450', '#c9b18c']], tex: 'rock', texA: 0.6, texScale: [0.3, 0.3], vol: th * 0.9, light: '#fff0d4', lightA: 0.34, dark: '#120504', darkA: 0.85, box: [ex - th * 3, ey - th * 3, ex + th * 3 + s * 0.2, ey + len + 3] });
+    }
+    // 卵囊：堆在洞脚和岩壁上，薄膜里蜷着东西
+    const sacs = [];
+    for (let i = 0; i < eggs; i++) {
+      const low = i % 3 !== 2;
+      const r = s * (0.15 + hash(i * 3 + seed) * 0.12);
+      const [x, y] = low ? P(-0.62 - (i >> 1) * 0.17 + hash(i + seed) * 0.3, 0.1 + hash(i * 7 + seed) * 0.34 - (i >> 1) * 0.03) : P(-0.12 + hash(i * 5 + seed) * 0.5, tall * (0.72 + hash(i * 11 + seed) * 0.34));
+      const lean = (hash(i + seed * 5) - 0.5) * 0.7;
+      const egg = (k) => (q) => { q.moveTo(x + r * 0.82 * k, y); q.ellipse(x, y, r * 0.82 * k, r * 1.12 * k, lean, 0, TAU); };
+      mass(L, egg(1), { ...FLESH, fill: [x - r, y - r, x + r, y + r, ['#a0664c', '#5a2c20', '#210f0c']], texScale: [0.22, 0.22], texA: 0.7, vol: r * 0.5, lightA: 0.42, box: [x - r * 1.3, y - r * 1.4, x + r * 1.3, y + r * 1.4] });
+      const q = newLayer(r * 3, r * 3, 1, 0); // 透光，中间留出胚胎的影子
+      q.g.beginPath(); q.g.ellipse(r * 1.5, r * 1.5, r * 0.72, r * 1, lean, 0, TAU); q.g.clip();
+      glow(q.g, ember, r * 1.6, r * 1.8, r * 1.5, 1);
+      glow(q.g, amber, r * 1.6, r * 1.9, r * 0.9, 0.8);
+      q.g.globalAlpha = 0.85; q.g.globalCompositeOperation = 'destination-out'; q.g.lineCap = 'round'; q.g.lineWidth = r * 0.36;
+      q.g.beginPath(); q.g.arc(r * 1.5, r * 1.62, r * 0.32, 0.6 + i, 4.2 + i); q.g.stroke();
+      e.globalAlpha = 1; e.drawImage(q.c, x - r * 1.5, y - r * 1.5, r * 3, r * 3);
+      g.fillStyle = 'rgba(255,240,226,.5)'; g.beginPath(); g.ellipse(x - r * 0.3, y - r * 0.55, r * 0.13, r * 0.22, 0.6, 0, TAU); g.fill();
+      sacs.push([x, y, r]);
+    }
+    const rnd = seeded(17 + seed);
+    for (let i = 0; i < 9; i++) { // 肉里的脉络
+      const [x, y] = lip[1 + Math.floor(rnd() * 6)];
+      vein(e, ember, x, y, Math.atan2(y - vy, x - vx) + (rnd() - 0.5) * 0.8, 6 + Math.floor(rnd() * 8), s * 0.12, s * 0.03, 0.26, rnd);
+    }
+    glow(e, ember, ...P(0, 0), s * 2.2, 0.4, s * 0.45);
+    glow(e, ember, ...P(0.4, tall * 0.6), s * 2, 0.16, tall * s * 0.7);
     E.x = gx0;
-    B.maw = { E, cx, cy, rx, ry, roots };
+
+    // 盖在怪前面的一层：洞口近处的肉埂和横拉的黏膜，怪从它后面出来
+    const F = newLayer(w - gx0, H + s, L.k, 0);
+    F.g.translate(-gx0, 0);
+    F.x = gx0;
+    const sill = Array.from({ length: 10 }, (_, i) => P(-0.3 + i * 0.36, 0.06 + Math.sin(Math.min(1, i / 3) * Math.PI / 2) * 0.1 + hash(i + seed * 7) * 0.09));
+    const near = newLayer(w, H + s, L.k, 0);
+    near.dye = look.hot;
+    mass(near, (q) => { blob(q, sill, false); q.lineTo(w + 40, H + s * 0.2); q.lineTo(right - s * 0.5, H + s * 0.2); q.closePath(); }, { ...FLESH, fill: [0, H - s * 0.3, 0, H + s * 0.1, ['#3d2019', '#170c0b']], texScale: [0.34, 0.34], vol: s * 0.07, box: [right - s * 0.5, H - s * 0.4, w, H + s * 0.2] });
+    const n = near.g;
+    n.lineCap = 'round';
+    for (let i = 0; i < webs; i++) { // 横拉在洞口上半截的黏丝，低处留给怪走
+      const a = lip[2 + (i % 3)];
+      const b = lip[5 + ((i * 2) % 3)];
+      const [x0, y0] = [a[0] + s * 0.05, a[1] - hash(i + seed) * s * 0.3];
+      const [x1, y1] = [b[0], b[1] + hash(i * 3 + seed) * s * 0.6];
+      const sag = s * (0.12 + hash(i * 5 + seed) * 0.34);
+      for (const [lw, c] of [[0.034, 'rgba(38,18,14,.85)'], [0.012, 'rgba(255,214,190,.38)']]) {
+        n.strokeStyle = hot(c); n.lineWidth = Math.max(0.6, s * lw);
+        n.beginPath(); n.moveTo(x0, y0); n.quadraticCurveTo((x0 + x1) / 2, Math.max(y0, y1) + sag, x1, y1); n.stroke();
+      }
+    }
+    F.g.drawImage(near.c, 0, 0, w, H + s);
+
+    const drips = [2.6, 3.3, 4.1, 4.9, 5.6, 6.3].map((u, i) => {
+      const [a, b] = [lip[Math.floor(u)], lip[Math.floor(u) + 1]];
+      return [mix(a[0], b[0], u % 1), mix(a[1], b[1], u % 1) - s * 0.04, s * (0.35 + hash(i * 3 + seed) * 0.75)];
+    });
+    const [cx, cy] = P(0.9, 0);
+    B.maw = { E, F, cx, cy, rx: s * 1.4, ry: tall * s, drips, sacs, burrows, tall };
   }
 
   function bakeGround(L, { w, h, s, fieldX, groundY: G }, right, emit) {
@@ -1375,62 +1480,76 @@ var Scene = (() => {
   // 巢穴的情绪。快慢会变的动作都累加相位，不能拿总时间乘速度：速度一变，相位就跳一大截
   const mood = { t: 0, rage: 0, sway: 0, spark: 0 };
 
-  /** 巢穴的触须和火星：动得快，要每帧画，盖在背景上 */
+  /** 巢穴里会动的：垂下来的黏丝、黑处的眼睛、飘出来的火星。动得快，要每帧画 */
   function drawHive(ctx, t, { danger = 0, wave = 0 }) {
     if (!B) return;
     const dt = clamp(t - mood.t, 0, 0.1);
     mood.t = t;
     mood.rage += (clamp(danger * 0.75 + Math.min(1, wave / 15) * 0.35) - mood.rage) * (1 - Math.exp(-dt * 1.2));
-    mood.sway += dt * (1 + mood.rage * 1.4);
+    mood.sway += dt * (1 + mood.rage * 0.6);
     mood.spark += dt * (1 + mood.rage);
-    const { s } = B;
-    const { cx, cy, rx, ry } = B.maw;
+    const { s, right, groundY: H } = B;
+    const { cx, cy, rx, ry, drips, sacs, tall } = B.maw;
     const { rage } = mood;
     const { ember, amber, skin } = B.look;
 
-    // 孔洞和门缘探出来的触须：一条由粗到细的带子。波从根部传向末梢，根部不动，越往外摆得越开
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const N = 12;
-    B.maw.roots.forEach(([bx, by, dir, len0], i) => {
-      const step = (len0 * (1.08 + rage * 0.3)) / N;
-      const pts = [];
-      let x = bx; let y = by;
-      for (let q = 0; q <= N; q++) {
-        const u = q / N;
-        const wave = Math.sin(mood.sway * 1.1 + i * 1.9 - u * 3.4) * 0.8 + Math.sin(mood.sway * 0.47 + i * 2.7 - u * 1.8) * 0.4;
-        const a = dir + u * (wave * (0.75 + rage * 0.25) + (i % 2 ? 0.35 : -0.3)); // 末项是各自天生的弯
-        const half = s * (0.056 * Math.pow(1 - u, 0.8) + 0.008);
-        pts.push([x, y, -Math.sin(a) * half, Math.cos(a) * half]);
-        x += Math.cos(a) * step; y += Math.sin(a) * step;
-      }
-      const curve = (list) => { // 过各段中点的平滑曲线
-        for (let q = 1; q < list.length - 1; q++) ctx.quadraticCurveTo(list[q][0], list[q][1], (list[q][0] + list[q + 1][0]) / 2, (list[q][1] + list[q + 1][1]) / 2);
-        ctx.lineTo(...list[list.length - 1]);
-      };
-      const side = (k) => pts.map(([px, py, nx, ny]) => [px + nx * k, py + ny * k]);
-      const [one, two, lit] = [side(1), side(-1).reverse(), side(0.45)];
-      ctx.beginPath(); ctx.moveTo(...one[0]); curve(one); ctx.lineTo(...two[0]); curve(two); ctx.closePath();
-      ctx.fillStyle = skin[0]; ctx.fill();
-      ctx.strokeStyle = skin[1]; ctx.lineWidth = Math.max(0.5, s * 0.014); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(...lit[0]); curve(lit);
-      ctx.strokeStyle = skin[2]; ctx.lineWidth = Math.max(0.5, s * 0.018); ctx.stroke();
-      const tip = pts[N];
-      ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, amber, tip[0], tip[1], s * 0.15, 0.5 + rage * 0.4);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
-    });
-
+    // 眼睛：洞里一对对睁开又合上，越危险睁得越多。各看各的，慢慢挪
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 22; i++) { // 裂口喷出的火星，越危险越多，多出来的慢慢亮起
-      const k = frac(mood.spark * (0.09 + hash(i) * 0.08) + hash(i + 40));
-      const x = cx - rx * 0.5 - k * s * (1.5 + hash(i + 3) * 3.5) + Math.sin(t + i) * s * 0.15;
-      const y = cy - ry * hash(i + 7) * 0.8 - k * s * (0.6 + hash(i + 8) * 1.6);
-      glow(ctx, i % 3 ? ember : amber, x, y, s * (0.05 + hash(i + 5) * 0.06), Math.sin(k * Math.PI) * 0.8 * clamp(13 + rage * 10 - i));
+    for (let i = 0; i < 7; i++) {
+      const beat = frac(t * (0.09 + hash(i + 2) * 0.05) + hash(i + 20));
+      const lid = smooth(beat / 0.06) * smooth((0.5 + rage * 0.35 - beat) / 0.05) * (frac(beat * 7.3 + hash(i)) < 0.06 ? 0 : 1); // 睁着的时候偶尔眨一下
+      if (lid <= 0.02 || i > 2 + rage * 6) continue;
+      const x = right + s * (0.55 + hash(i * 5 + 1) * 1.5 + Math.sin(t * 0.23 + i * 2) * 0.06);
+      const y = H - s * (0.5 + hash(i * 7 + 3) * (tall * 0.62 - 0.4) + Math.sin(t * 0.31 + i) * 0.04);
+      const gap = s * (0.05 + hash(i * 3 + 4) * 0.035);
+      const r = s * (0.026 + hash(i + 8) * 0.016);
+      for (const d of [-1, 1]) {
+        glow(ctx, ember, x + d * gap, y, r * 4.5, 0.42 * lid);
+        ctx.globalAlpha = 0.95 * lid;
+        ctx.fillStyle = `rgb(${amber})`;
+        ctx.beginPath(); ctx.ellipse(x + d * gap, y, r * 1.15, r * 0.8 * lid, d * 0.35, 0, TAU); ctx.fill();
+      }
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
+
+    // 洞顶垂下来的黏丝：上端不动，越往下摆得越开，末端坠着一滴
+    ctx.lineCap = 'round';
+    drips.forEach(([x, y, len], i) => {
+      const a = Math.sin(mood.sway * 0.8 + i * 1.7) * 0.07 + Math.sin(mood.sway * 0.37 + i * 2.9) * 0.06;
+      const stretch = len * (1 + 0.06 * Math.sin(t * 0.9 + i * 2.1));
+      const [mx, my] = [x + a * stretch * 0.35, y + stretch * 0.55];
+      const [ex, ey] = [x + a * stretch * 1.3, y + stretch];
+      const string = (lw, color) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(mx, my, ex, ey); ctx.stroke(); };
+      string(Math.max(1, s * 0.04), skin[0]);
+      string(Math.max(0.5, s * 0.012), skin[2]);
+      ctx.fillStyle = skin[0];
+      ctx.beginPath(); ctx.ellipse(ex, ey, s * 0.034, s * 0.055, -a, 0, TAU); ctx.fill();
+      ctx.fillStyle = skin[2];
+      ctx.beginPath(); ctx.arc(ex - s * 0.01, ey - s * 0.012, Math.max(0.6, s * 0.012), 0, TAU); ctx.fill();
+    });
+
+    ctx.globalCompositeOperation = 'lighter';
+    sacs.forEach(([x, y, r], i) => glow(ctx, ember, x, y, r * 1.5, (0.1 + rage * 0.16) * (0.5 + 0.5 * Math.sin(t * 1.7 + i * 1.3)))); // 卵一胀一胀
+    for (let i = 0; i < 12; i++) { // 洞里飘出来的微光，越危险越多
+      const k = frac(mood.spark * (0.06 + hash(i) * 0.05) + hash(i + 40));
+      const x = cx - rx * 0.3 - k * s * (1.2 + hash(i + 3) * 2.6) + Math.sin(t + i) * s * 0.15;
+      const y = cy - ry * hash(i + 7) * 0.7 - k * s * (0.4 + hash(i + 8) * 1.2);
+      glow(ctx, i % 3 ? ember : amber, x, y, s * (0.035 + hash(i + 5) * 0.04), Math.sin(k * Math.PI) * 0.6 * clamp(6 + rage * 7 - i));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  /** 洞口近处的肉埂和黏膜，画在怪的前面 */
+  function drawHiveFront(ctx) {
+    if (B) blit(ctx, B.maw.F, B.maw.F.x);
+  }
+
+  /** 飞行怪从哪个蛀孔钻出来：给高度，返回最近的孔。x 从场地右缘算起，都是格 */
+  function burrow(y) {
+    if (!B) return null;
+    return B.maw.burrows.reduce((a, b) => (Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a));
   }
 
   function drawBack(ctx, t) {
@@ -2337,5 +2456,5 @@ var Scene = (() => {
     ctx.globalAlpha = 1;
   }
 
-  return { build, setStage, drawBack, drawHive, drawBase, drawVitals, drawFront, drawTitle };
+  return { build, setStage, drawBack, drawHive, drawBase, drawVitals, drawFront, drawHiveFront, burrow, drawTitle };
 })();

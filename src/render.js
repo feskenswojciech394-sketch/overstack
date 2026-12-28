@@ -446,6 +446,7 @@ var Renderer = (() => {
       if (game.rayNow) this._skyRay(game.rayNow);
       this._threats(game);
       for (const e of game.enemies) this._enemy(e, game);
+      Scene.drawHiveFront(ctx);
       this._foeRays(game.enemies);
       this._foeShots(game.foeShots);
       for (const d of game.drones) this._drone(d);
@@ -733,9 +734,14 @@ var Renderer = (() => {
 
     _enemy(e, game) {
       const { ctx, s } = this;
-      const x = this.X(e.x);
-      const y = this.Y(e.y);
-      const r = e.radius * s;
+      const fly = !!this.cfg.enemies[e.kind].fly;
+      // 刚出来的：地上的从洞里的黑处走出来，飞的从岩壁上的蛀孔钻出来。只影响画面
+      const out = Math.min(1, Math.max(0, (this.cfg.grid.cols + 0.72 - e.x) / 0.8));
+      const ease = out * out * (3 - 2 * out);
+      const hole = fly && out < 1 ? Scene.burrow(e.y) : null;
+      const x = this.X(hole ? this.cfg.grid.cols + hole.x + (e.x - this.cfg.grid.cols - hole.x) * ease : e.x);
+      const y = this.Y(hole ? hole.y + (e.y - hole.y) * ease : e.y);
+      const r = e.radius * s * (hole ? 0.4 + 0.6 * ease : 1);
       const lit = game.beams.some((b) => b.tx === e.x && b.ty === e.y); // 被激光照着的已经有火花，不再闪白
       // 每只有自己的动作时钟，瘫痪时停住；climb 是升降快慢，1 是往上窜得最猛
       const pose = this.poses.get(e) || { t: 0, at: this.foeClock, y: e.y, climb: 0 };
@@ -748,7 +754,6 @@ var Renderer = (() => {
       }
       pose.at = this.foeClock;
       pose.y = e.y;
-      const fly = !!this.cfg.enemies[e.kind].fly;
       const look = {
         t: pose.t, seed: e.seed, bob: fly ? e.bob : undefined, walked: fly ? undefined : -e.x / e.radius, climb: pose.climb, biting: e.biting, hurt: !lit && this._flinch(e),
         frozen: game.freezeLeft > 0, hpRatio: Math.max(0, e.hp / e.maxHp),
@@ -764,9 +769,10 @@ var Renderer = (() => {
         Foes.draw(ctx, e.kind, x, y, r, { ...look, biting: !e.biting, hurt: false });
         ctx.globalAlpha = Math.min(1, turn * 2);
       }
+      if (out < 1) ctx.globalAlpha = Math.min(1, ease * 1.6);
       Foes.draw(ctx, e.kind, x, y, r, look);
       ctx.globalAlpha = 1;
-      if (e.shield > 0) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);
+      if (e.shield > 0 && ease > 0.4) Foes.drawShield(ctx, x, y, r, e.shield / e.maxShield, this.clock, e.seed);
       if (e.stun > 0) Foes.drawStun(ctx, x, y, r, this.clock, e.seed);
       this._mended(e, x, y, r);
       if (e.boss) return; // 血条在战场顶上
