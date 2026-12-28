@@ -2211,6 +2211,9 @@ var Scene = (() => {
   // ---------- 主界面 ----------
 
   let T = null;
+  // 主界面的颜色：靛紫的夜，配橙色的行星和巢里的光
+  const DUSK = { cool: { hue: 236, s: 0.95, l: 1.02 }, sky: ['#04050f', '#0a0d26', '#1b1f52', '#3a3a86'], nebula: ['#4a56c0', '#8a4a5c'], haze: ['70,72,150', '80,84,168', '140,146,214'], fog: ['#6c7ad0', '#a8543c', '#a9b6ea'], spore: '150,196,255' };
+
   function buildTitle(w, h, dpr) {
     const k = Math.min(dpr, 2, 2200 / w); // 限制图层像素量，桌面高分屏不至于吃太多内存
     const P = 26;
@@ -2221,10 +2224,11 @@ var Scene = (() => {
     T.G = G; T.s = s; T.bx = bx;
 
     const sky = newLayer(w, h, Math.min(k, 1.5), P);
-    paintSky(sky, h * 0.82, { x: w * 0.7, y: h * 0.34, r: Math.min(h * 0.39, w * 0.2), a: 1 });
+    paintSky(sky, h * 0.82, { x: w * 0.7, y: h * 0.34, r: Math.min(h * 0.39, w * 0.2), a: 1 }, { ...PLAIN, ...DUSK });
 
     const far = newLayer(w, h, Math.min(k, 1.5), P);
     const farGlow = newLayer(w, h, 1, P);
+    far.dye = DUSK.cool;
     const haze = (y0, a, b) => [0, y0, 0, h * 0.84, [a, b]];
     ridge(far, h * 0.67, h * 0.16, { seed: 4, wave: h * 0.24, sharp: true, fill: haze(h * 0.5, '#1a434a', '#3f7470'), texA: 0.4, vol: 5, light: '#9fd2c6', lightA: 0.3, darkA: 0.25 });
     arch(far, w * 0.44, h * 0.8, h * 0.62, h * 0.45, 6, { fill: haze(h * 0.35, '#153a41', '#356663'), texA: 0.5, texB: 0.3, vol: 9, light: '#a8d8cb', lightA: 0.36, darkA: 0.5, rim: '#d5f0e2', rimA: 0.4 });
@@ -2233,6 +2237,7 @@ var Scene = (() => {
 
     const mid = newLayer(w, h, k, P);
     const midGlow = newLayer(w, h, 1, P);
+    mid.dye = DUSK.cool;
     const o = { fill: [0, h * 0.3, 0, h * 0.9, ['#0c272d', '#0a2126', '#173b3b']], texA: 0.55, light: '#86c2b4', lightA: 0.42, darkA: 0.7, vol: 6, rim: '#b9ead9', rimA: 0.5, thread: 'rgba(12,38,42,.9)', gill: '#17514a' };
     fungus(mid, midGlow, w * 0.535, h * 0.92, h * 0.5, 2, o);
     fungus(mid, midGlow, w * 0.47, h * 0.92, h * 0.3, 5, { ...o, caps: 3 });
@@ -2241,8 +2246,10 @@ var Scene = (() => {
 
     // 台地：前哨站脚下的断崖，右侧斜坡是虫群来路
     const land = newLayer(w, h, k, P);
+    land.dye = DUSK.cool;
     const cliff = [[bx - s * 6.6, h + 60], [bx - s * 6.2, G + s * 1.5], [bx - s * 5.6, G + s * 0.12], [bx - s * 5.2, G], [bx + s * 0.8, G], [bx + s * 1.4, G + s * 0.4], [bx + s * 2.6, G + s * 0.55], [w + 60, G + s * 0.2], [w + 60, h + 60]];
     mass(land, (g) => rough(g, cliff, s * 0.12, 8, 4), { fill: [0, G, 0, h, ['#2c4a49', '#12282b', '#050d10']], texA: 0.95, texB: 0.6, texScale: [0.8, 1.1], vol: s * 0.5, light: '#a5d6c6', lightA: 0.42, darkA: 0.85, rim: '#d7f3e4', rimA: 0.55, rimW: 1.3 });
+    land.dye = null; // 平台是金属，不跟着夜色变
     mass(land, (g) => { g.moveTo(bx - s * 5.5, G - s * 0.1); g.lineTo(bx + s * 0.6, G - s * 0.1); g.lineTo(bx + s * 0.4, G + s * 0.26); g.lineTo(bx - s * 5.3, G + s * 0.26); g.closePath(); },
       { fill: [0, G - s * 0.1, 0, G + s * 0.26, ['#74848a', '#2e393e', '#12191d']], tex: 'metal', texA: 0.6, rim: '#e4f6f6', rimA: 0.7 });
     land.g.fillStyle = `rgba(${CYAN},.9)`;
@@ -2251,6 +2258,7 @@ var Scene = (() => {
 
     // 前景：近乎全黑的岩石和菌丝，框住画面
     const front = newLayer(w, h, Math.min(k, 1.5), P);
+    front.dye = DUSK.cool;
     const near = { fill: [0, h * 0.7, 0, h, ['#0a1b1f', '#03090b']], texA: 0.7, texB: 0.4, vol: h * 0.03, light: '#5f938c', lightA: 0.3, darkA: 0.9, rim: '#8fc8b9', rimA: 0.35 };
     mass(front, (g) => rough(g, [[-60, h + 60], [-60, h * 0.83], [w * 0.1, h * 0.86], [w * 0.24, h * 0.925], [w * 0.42, h * 0.95], [w * 0.55, h * 1.0], [w * 0.62, h + 60]], h * 0.018, 3), near);
     mass(front, (g) => rough(g, [[w + 60, h + 60], [w + 60, h * 0.86], [w * 0.95, h * 0.9], [w * 0.88, h * 0.965], [w * 0.74, h * 0.99], [w * 0.7, h + 60]], h * 0.018, 5), near);
@@ -2259,7 +2267,7 @@ var Scene = (() => {
     // 左侧压暗给标题让位，底部和顶部压角
     const shade = makeCanvas(256, 128);
     const g = shade.getContext('2d');
-    g.fillStyle = rgradient(g, [0, 0, 256, 0, [[0, 'rgba(2,8,12,.86)'], [0.3, 'rgba(2,9,13,.74)'], [0.46, 'rgba(2,9,13,.42)'], [0.62, 'rgba(2,9,13,0)'], [0.93, 'rgba(2,9,13,0)'], [1, 'rgba(2,8,12,.4)']]]);
+    g.fillStyle = rgradient(g, [0, 0, 256, 0, [[0, 'rgba(6,7,22,.82)'], [0.3, 'rgba(7,8,26,.68)'], [0.46, 'rgba(7,8,26,.36)'], [0.62, 'rgba(7,8,26,0)'], [0.93, 'rgba(7,8,26,0)'], [1, 'rgba(6,7,22,.4)']]]);
     g.fillRect(0, 0, 256, 128);
     g.fillStyle = rgradient(g, [0, 0, 0, 128, [[0, 'rgba(1,5,8,.45)'], [0.25, 'rgba(1,5,8,0)'], [0.8, 'rgba(1,5,8,0)'], [1, 'rgba(1,5,8,.6)']]]);
     g.fillRect(0, 0, 256, 128);
@@ -2386,7 +2394,7 @@ var Scene = (() => {
     const dpr = ctx.getTransform ? Math.abs(ctx.getTransform().a) || 1 : 1;
     if (!T || T.key !== `${w}|${h}|${dpr}`) buildTitle(w, h, dpr);
     const { G, s, bx } = T;
-    const [mist, warm, pale] = THEMES.anchor.fog.map(fogStrip);
+    const [mist, warm, pale] = DUSK.fog.map(fogStrip);
     const pan = Math.sin(t * 0.07); // 缓慢横移，越近的层走得越多
     ctx.save();
     ctx.globalAlpha = 1;
@@ -2450,7 +2458,7 @@ var Scene = (() => {
       const x = frac(hash(i) - t * 0.006 * (0.5 + hash(i + 7))) * w;
       const y = frac(hash(i + 60) - t * 0.008 * (0.4 + hash(i + 8))) * h;
       const quiet = x < w * 0.45 ? 0.35 : 1;
-      glow(ctx, i % 4 ? SPORE : AMBER, x, y, h * (0.003 + hash(i + 4) * 0.008), quiet * (0.45 + 0.3 * Math.sin(t * 1.4 + i)));
+      glow(ctx, i % 4 ? DUSK.spore : AMBER, x, y, h * (0.003 + hash(i + 4) * 0.008), quiet * (0.45 + 0.3 * Math.sin(t * 1.4 + i)));
     }
     ctx.restore();
     ctx.globalAlpha = 1;

@@ -690,10 +690,11 @@ var Renderer = (() => {
       });
       ctx.stroke();
 
+      const brow = Math.max(this.Y(rows), this.top + 22); // 箭头让开顶上的通讯条
       let tagged = -9;
       for (const { col, tier } of this.hints.cols) {
         const x = this.X(col + 0.5);
-        const y = this.Y(rows) + s * (0.12 + 0.1 * beat);
+        const y = brow + s * (0.12 + 0.1 * beat);
         ctx.globalAlpha = tier.up > 1 ? 0.24 : tier.shield ? 0.18 : 0.12;
         ctx.fillStyle = MERGE;
         ctx.fillRect(this.X(col), this.Y(rows), s, rows * s);
@@ -710,7 +711,7 @@ var Renderer = (() => {
         const perk = this._perk(tier);
         if (!perk || (view.aim && view.aim.col === col) || (s < 40 && col - tagged < 2)) continue; // 格子小就隔列写，免得挤成一串
         tagged = col;
-        this._tag(perk, x, this.Y(rows) + s * 0.92, Math.max(9, s * 0.25), tier.shield ? SHIELD : MERGE, 0.3);
+        this._tag(perk, x, brow + s * 0.92, Math.max(9, s * 0.25), tier.shield ? SHIELD : MERGE, 0.3);
       }
       ctx.globalAlpha = 1;
     }
