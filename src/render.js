@@ -38,6 +38,7 @@ var Renderer = (() => {
       this.banner = null;
       this.hit = 0;      // 基地受击，1 → 0
       this.hpGhost = null; // 基地血量慢半拍的残影
+      this.toll = null;    // 正在飘的扣血数字
       this.shock = 0;    // 最后防线的冲击波，0 → 1，没触发时为 0
       this.shake = 0;
       this.bossHp = null;            // 血条上慢半拍的残影
@@ -58,7 +59,7 @@ var Renderer = (() => {
       const span = cols + BASE + EDGE[0] + EDGE[1];
       const s = Math.max(8, Math.floor(Math.min(freeW / span, freeH / (rows + 0.3)) * dpr) / dpr);
       const fieldW = span * s;
-      Object.assign(this, { w, h, dpr, s, fieldWidth: fieldW });
+      Object.assign(this, { w, h, dpr, s, top: pad.top, fieldWidth: fieldW });
       this.fieldX = Math.round(pad.left + (freeW - fieldW) / 2 + (BASE + EDGE[0]) * s);
       this.groundY = Math.round(pad.top + freeH - Math.max(0.3 * s, (freeH - rows * s) * 0.4));
       this.canvas.width = Math.round(w * dpr);
@@ -298,7 +299,10 @@ var Renderer = (() => {
           case 'baseHit':
             this.hit = 1;
             this.shake = 1;
-            this.fx.push({ kind: 'text', text: `−${e.toll}`, x: -1.12, y: 3.2, half: 0.3, age: 0, life: 1.1, color: '#ff5a68', size: 0.5 });
+            // 连着挨打时并成一个总数，不然几个数字叠在一起看不清
+            if (!this.toll || this.toll.age > 0.6) this.fx.push(this.toll = { kind: 'text', sum: 0, x: -1.12, y: 3.2, half: 0.3, life: 1.1, color: '#ff5a68', size: 0.5 });
+            this.toll.sum += e.toll;
+            Object.assign(this.toll, { text: `−${this.toll.sum}`, age: 0 });
             break;
           case 'merge': {
             const x = e.col + 0.5;
@@ -473,7 +477,7 @@ var Renderer = (() => {
       const hp = Math.max(0, game.baseHp);
       const { hp: max } = this.cfg.base;
       this.hpGhost = this.hpGhost === null ? hp : Math.max(hp, this.hpGhost - Math.max(1.2, (this.hpGhost - hp) * 1.6) * dt);
-      const pulse = ratio > 0 && ratio <= 0.35 ? Math.pow(0.5 + 0.5 * Math.sin(this.clock * 6), 2) : 0;
+      const pulse = !(ratio > 0 && ratio <= 0.35) ? 0 : calm ? 0.4 : Math.pow(0.5 + 0.5 * Math.sin(this.clock * 6), 2);
       Scene.drawVitals(ctx, { k: hp / max, ghost: this.hpGhost / max, hit: this.hit, pulse });
       const red = Math.max(this.hit * 0.45, pulse * 0.22);
       if (red > 0.01) {
@@ -1004,7 +1008,7 @@ var Renderer = (() => {
       const w = Math.min(cols * s * 0.56, 460);
       const h = Math.max(5, s * 0.13);
       const x = this.X(cols / 2) - w / 2 + s * 0.6;
-      const y = Math.max(h * 1.4, this.Y(rows) - h * 0.4);
+      const y = Math.max(h * 1.4, this.Y(rows) - h * 0.4, this.top + 26); // 让开顶上的通讯条
       ctx.fillStyle = 'rgba(3,8,12,.82)';
       ctx.fillRect(x - 2, y - h * 0.55 - 2, w + 4, h * 1.55 + 4);
       const part = (yy, hh, k, color) => { ctx.fillStyle = color; ctx.fillRect(x, yy, w * Math.max(0, Math.min(1, k)), hh); };

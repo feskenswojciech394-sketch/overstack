@@ -108,7 +108,6 @@ var Icons = (() => {
       fill(g, nut, linear(g, -r, -14, r, 26, ['#ffffff', '#8b98c4', '#343b66', '#171a38']));
       g.save(); poly(g, nut); g.clip(); // 警示带
       g.fillStyle = INK; g.fillRect(-r, -7, r * 2, 8);
-      g.fillStyle = '#ffc62e';
       for (let i = -3; i < 4; i++) fill(g, [[i * 10, -7], [i * 10 + 5, -7], [i * 10 + 1, 1], [i * 10 - 4, 1]], '#ffc62e');
       g.restore();
       // 弹芯
@@ -147,7 +146,6 @@ var Icons = (() => {
     // 路障的底景：烧红的工地和警示条，主体由方块贴图叠上去
     barrier(g) {
       g.fillStyle = linear(g, 0, 0, 40, 100, ['#ffcf66', '#e27a24', '#6b2614']); g.fillRect(0, 0, 100, 100);
-      g.fillStyle = 'rgba(70,20,8,.34)';
       for (let i = -2; i < 6; i++) fill(g, [[i * 26, 0], [i * 26 + 13, 0], [i * 26 - 27, 80], [i * 26 - 40, 80]], 'rgba(90,26,8,.36)');
       glow(g, 46, 38, 46, '#fff0b0', 0.55);
     },
@@ -180,6 +178,7 @@ var Icons = (() => {
     }
     if (label) { g.fillStyle = linear(g, 0, 62, 0, 100, [[0, '#080a1800'], [0.34, '#080a18a0'], [1, '#080a18e0']]); g.fillRect(0, 62, 100, 38); }
     g.fillStyle = linear(g, 0, 0, 0, 16, ['#ffffff38', '#ffffff00']); g.fillRect(0, 0, 100, 16);
+    g.setTransform(1, 0, 0, 1, 0, 0); // 同一张画布之后可能拿去画方块
     return canvas;
   }
 

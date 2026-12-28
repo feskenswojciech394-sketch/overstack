@@ -2155,7 +2155,7 @@ var Scene = (() => {
     ctx.lineWidth = 0.035;
     ctx.beginPath(); ctx.arc(CORE.x, CORE.y, 0.38, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
 
-    if (st.lastStandReady) { // 最后防线就绪：环外的青色充能弧，和触发血量的刻痕
+    if (st.lastStandReady) { // 最后防线就绪：环外的青色充能弧
       const pulse = 0.7 + 0.3 * Math.sin(t * 3);
       ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < 3; i++) {

@@ -6,13 +6,13 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `config.js` | 所有数值：场地、节奏、等级、模块、敌人、强化型、关卡、编队、简单模式、技能、星星、强化 |
+| `config.js` | 所有数值：场地、队列和保底、节奏、等级、模块、敌人、强化型、关卡、编队、简单模式、技能、星星、强化 |
 | `src/board.js` | 棋盘规则：下落、空中合成、塌落、连锁。独立模块，细节写在文件开头 |
 | `src/game.js` | 一局的逻辑：发牌、路障、敌人、波次、模块怎么干活、技能、统计。不碰画面 |
 | `src/art/tiles.js` | 方块的绘图工具、发光、损伤和护盾 |
 | `src/art/blocks.js` | 每种模块的画法 |
 | `src/art/arms.js` | 模块放出去的东西：弹丸、地雷、无人机 |
-| `src/art/icons.js` | 技能图标，一个技能一幅小插画 |
+| `src/art/icons.js` | 技能格子上的图标，一个技能一幅小插画，用 `Icons.skill(画布, 名字)` 画 |
 | `src/art/foes.js` | 敌人 |
 | `src/art/scene.js` | 战场、基地和它的血条、主界面背景 |
 | `src/render.js` | 把美术拼成画面：布局、瞄准和合成提示、光束、弹道、特效 |
@@ -31,6 +31,7 @@ new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], s
 
 - `loadout`：编队，模块 id 的数组。不写用 `config.loadout.initial`。
 - `stage`：第几关，从 0 数。本关的波次在 `game.waves`。
+- `cleared`：守住了几关，决定有哪些技能。不写按 `stage` 算。
 - `upgrades`：每种模块强化了几次，不写就是没强化。
 - `retries`：同一关连输了几次，简单模式下敌人按 `easy.retry` 减血量和伤害。不写是 0，`easy` 没开时不算。
 - `rng`：返回 [0,1) 的函数，测试时换成固定序列，结果可重复。
@@ -51,12 +52,12 @@ new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], s
 | `overstack.upgrades` | 强化，`{ 模块 id: 次数 }` |
 | `overstack.upgradesAll` | “全部解锁”开着时用的那份强化，和正常进度分开 |
 | `overstack.loadout` | 上次的编队，模块 id 的数组 |
-| `overstack.settings` | 设置面板的开关，`all` 是“全部解锁” |
+| `overstack.settings` | 设置面板的开关，`easy` 是“简单模式”，`all` 是“全部解锁”。不认识的旧字段（如 `rescue`）读的时候忽略 |
 | `overstack.story`、`overstack.brief` | 剧情、操作要领看过了没有，看过的不再自动弹 |
 
 关卡中间插过新的，旧存档按关卡 `id` 迁移，不清星星和强化。以后再插关卡也要照这个办法，已有的 `id` 不能改。
 
-读出来不合规的会自动修正：没解锁的模块去掉，编队不够最少种数就用默认的补，强化次数超过星星数就从后往前退。声音开关不存。
+读出来不合规的会自动修正：没解锁的模块去掉，编队不够最少种数就用默认的补，强化次数超过 `upgrade.max` 就按上限算。声音开关不存，音乐开关存在 `settings` 里。
 
 ## 调数值
 
@@ -105,6 +106,7 @@ new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], s
 3. `src/art/blocks.js` 里加一个和 `id` 同名的画法，工具在 `tiles.js` 的 `toolbox`。轮廓和核心都要和已有的明显不同，每种只留几个大块面。没写会借用激光的样子。
    颜色在 `config.js`：`color` 是核心的霓虹色，`casing`、`trim` 是外壳的主色和配色，三个最好不同色系。未激活时的压暗、核心大小和发光由工具统一处理。
 4. `attack` 能用现成的就用现成的。新的要在 `game.js` 里实现，在 `story.js` 的 `tiles` 里写 `use`、`role`、`lore`，少了会报错。会发射弹丸的，在 `arms.js` 的 `SHOTS` 里加样子，少了也会报错。
+5. 出战页一排放所有模块，列数写死在 `style.css` 的 `#squad`（9 种加路障），两处都要跟着改。
 
 现成的 `attack`：
 
@@ -125,11 +127,24 @@ new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], s
 
 ## 加一关
 
-1. `config.js` 的 `stages` 加一条：`id`、`name`、`gives`、`waves`，给技能的再写 `skill`。顺序就是解锁顺序。每波的 `name` 是主题，`enemies` 写来什么、来多少，名字后面带 `+` 的是强化型，要加引号，如 `'ground+': 3`；`duration`、`bursts`、`hpMul` 的意思见注释。
+1. `config.js` 的 `stages` 加一条：`id`、`name`、`gives`、`waves`，给技能的再写 `skill`，现成的只有 `bomb` 和 `ray`。顺序就是解锁顺序。每波的 `name` 是主题，`enemies` 写来什么、来多少，名字后面带 `+` 的是强化型，要加引号，如 `'ground+': 3`；`duration`、`bursts`、`hpMul` 的意思见注释。
 2. `src/story.js` 的 `stages` 里用同一个 `id` 加 `tip`（出战页怎么防）和 `open`（开局弦说的话），少了会报错；除了最后一关，还要写 `won`。最后一关守住后用 `endings.won`，所以加在末尾时，要给原来的最后一关补上 `won`。
 3. 波数不是 5 时，`story.js` 的 `comms.waveStart`、`comms.waveEnd` 也要跟着改，它们按第几波取。
 4. `tools/sim.js` 的 `PICKS` 里给这一关写一套合理编队，不然模拟会报错。
-5. 出战页一排放所有关卡，加多了要看看窄屏放不放得下。
+5. 背景在 `src/art/scene.js` 的 `THEMES` 里按同一个 `id` 找，没写就用第一关的。
+6. 出战页一排放所有关卡，列数写死在 `style.css` 的 `#stages`，要跟着改，再看看窄屏放不放得下。
+
+## 加一种技能
+
+以靠关卡解锁、要瞄准的为例，照着 `bomb` 改：
+
+1. `config.js` 的 `skills` 加一条，至少有 `cooldown`，并写进某一关的 `skill`。
+2. `src/game.js`：`cooldowns` 和 `skillOpen` 里加上名字，再写施放的方法。
+3. `src/art/icons.js` 的 `paint` 里画图标，`index.html` 的 `#skills` 里加按钮 `skill-名字`。名字要对上，缺一边就报错。图标底下会压名字，主体画在上面。
+4. `src/main.js`：`SKILLS`、`fire`、`syncPanels` 的 `usable`，还有几处写着 `['bomb', 'ray']` 的地方。准星在 `src/render.js` 的 `_skillAim`。
+5. `src/story.js` 的 `skills` 里写 `use` 和 `role`，少了会报错。
+
+数字键按格子从左到右排，现在到 6 为止，多了要改 `main.js` 里的按键判断。
 
 ## 加一种敌人
 
@@ -194,15 +209,15 @@ new Game(CONFIG, { ...CONFIG.defaults, loadout: ['laser', 'plasma', 'repair'], s
 | `latch` | 飞虱叮上方块 | `x, y` |
 | `drain` | 正在吸，隔一小会儿发一次 | `x, y, tx, ty` |
 | `boss`、`bossDown` | 巢主登场、倒下 | `x, y` |
-| `kill` | 敌人被打死 | `x, y, kind` |
-| `baseHit` | 敌人到达基地 | `y` |
+| `kill` | 敌人被打死 | `x, y, kind, elite` |
+| `baseHit` | 敌人到达基地，`toll` 是扣了几点血 | `y, toll` |
 | `freeze` | 用了冰冻 | |
 | `bombDrop` | 炸弹开始落，`time` 秒后炸 | `x, y, time` |
 | `bombHit` | 炸弹炸开 | `x, y, range` |
 | `ray` | 轨道射线开始照 | `x, time, width` |
 | `callWave` | 提前开战，`bonus` 是多发了几块 | `bonus` |
 | `lastStand` | 触发最后防线 | |
-| `wave` | 一波开始。`fresh` 是前面的关和波都没见过的敌人 | `wave, fresh` |
+| `wave` | 一波开始。`fresh` 是前面的关和波都没见过的敌人 | `wave, name, fresh` |
 | `won`、`lost` | 一局结束 | |
 
 ## 测试
